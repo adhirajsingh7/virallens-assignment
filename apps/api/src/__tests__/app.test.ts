@@ -3,6 +3,7 @@ import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
 import type { Env } from "../config/env.js";
+import type { AiProvider } from "../lib/ai.js";
 
 const testEnv: Env = {
   NODE_ENV: "test",
@@ -10,7 +11,11 @@ const testEnv: Env = {
   CORS_ORIGIN: "http://localhost:3000",
   SUPABASE_URL: "https://example.supabase.co",
   SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_key",
-  OPENAI_API_KEY: "sk-test",
+  AI_PROVIDER: "gemini",
+  GEMINI_API_KEY: "gemini-test",
+  GEMINI_EMBEDDING_MODEL: "gemini-embedding-001",
+  GEMINI_CHAT_MODEL: "gemini-2.5-flash",
+  OPENAI_API_KEY: "",
   OPENAI_EMBEDDING_MODEL: "text-embedding-3-small",
   OPENAI_CHAT_MODEL: "gpt-4o-mini",
   MAX_FILE_SIZE_MB: 25,
@@ -86,8 +91,8 @@ function createFakeSupabase(overrides: Record<string, unknown> = {}) {
           document_id: "11111111-1111-4111-8111-111111111111",
           document_title: "Guide",
           chunk_index: 0,
-          content: "Ask My Docs uses pgvector with OpenAI embeddings.",
-          metadata: { charCount: 48 },
+          content: "Ask My Docs uses pgvector with Gemini embeddings.",
+          metadata: { charCount: 49 },
           similarity: 0.92,
           score: 0.04,
         },
@@ -156,32 +161,25 @@ describe("Express API", () => {
       next();
     };
 
-    const fakeOpenAI = {
-      embeddings: {
-        create: vi.fn().mockResolvedValue({
-          data: [{ index: 0, embedding: new Array(1536).fill(0.01) }],
-        }),
-      },
-      chat: {
-        completions: {
-          create: vi.fn().mockResolvedValue({
-            choices: [
-              {
-                message: {
-                  content:
-                    "Ask My Docs uses pgvector with OpenAI embeddings [1].",
-                },
-              },
-            ],
-          }),
-        },
-      },
+    const fakeAi: AiProvider = {
+      providerName: "gemini",
+      chatModel: "gemini-2.5-flash",
+      embeddingModel: "gemini-embedding-001",
+      embedTexts: vi
+        .fn()
+        .mockResolvedValue([new Array(1536).fill(0.01)]),
+      generateChatAnswer: vi
+        .fn()
+        .mockResolvedValue(
+          "Ask My Docs uses pgvector with Gemini embeddings [1].",
+        ),
+      streamChatAnswer: vi.fn(),
     };
 
     const app = createApp({
       env: testEnv,
       authMiddleware: mockAuth,
-      getOpenAI: () => fakeOpenAI as never,
+      getAiProvider: () => fakeAi,
     });
 
     const res = await request(app).post("/api/chat").send({
@@ -193,8 +191,11 @@ describe("Express API", () => {
     expect(res.body.answer).toContain("[1]");
     expect(res.body.citations).toHaveLength(1);
     expect(res.body.citations[0].documentTitle).toBe("Guide");
-    expect(fakeOpenAI.embeddings.create).toHaveBeenCalledOnce();
-    expect(fakeOpenAI.chat.completions.create).toHaveBeenCalledOnce();
+    expect(fakeAi.embedTexts).toHaveBeenCalledWith(
+      ["What vector store does Ask My Docs use?"],
+      "RETRIEVAL_QUERY",
+    );
+    expect(fakeAi.generateChatAnswer).toHaveBeenCalledOnce();
   });
 
   it("streams SSE events when stream=true", async () => {
@@ -207,28 +208,24 @@ describe("Express API", () => {
       next();
     };
 
-    const fakeOpenAI = {
-      embeddings: {
-        create: vi.fn().mockResolvedValue({
-          data: [{ index: 0, embedding: new Array(1536).fill(0.01) }],
-        }),
-      },
-      chat: {
-        completions: {
-          create: vi.fn().mockResolvedValue(
-            (async function* () {
-              yield { choices: [{ delta: { content: "Hello " } }] };
-              yield { choices: [{ delta: { content: "world [1]." } }] };
-            })(),
-          ),
-        },
-      },
+    const fakeAi: AiProvider = {
+      providerName: "gemini",
+      chatModel: "gemini-2.5-flash",
+      embeddingModel: "gemini-embedding-001",
+      embedTexts: vi
+        .fn()
+        .mockResolvedValue([new Array(1536).fill(0.01)]),
+      generateChatAnswer: vi.fn(),
+      streamChatAnswer: vi.fn().mockImplementation(async function* () {
+        yield "Hello ";
+        yield "world [1].";
+      }),
     };
 
     const app = createApp({
       env: testEnv,
       authMiddleware: mockAuth,
-      getOpenAI: () => fakeOpenAI as never,
+      getAiProvider: () => fakeAi,
     });
 
     const res = await request(app).post("/api/chat").send({

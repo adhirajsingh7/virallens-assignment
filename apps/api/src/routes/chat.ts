@@ -1,8 +1,8 @@
 import { Router, type Response } from "express";
-import type OpenAI from "openai";
 import { chatRequestSchema, type ChatStreamEvent } from "@ask-my-docs/shared";
+import type { AiProvider } from "../lib/ai.js";
 import {
-  buildRagMessages,
+  buildRagSystemPrompt,
   ensureConversation,
   loadConversationHistory,
   persistMessage,
@@ -10,9 +10,7 @@ import {
 } from "../services/rag.js";
 
 export interface ChatRouterDeps {
-  getOpenAI: () => OpenAI;
-  embeddingModel: string;
-  chatModel: string;
+  getAiProvider: () => AiProvider;
 }
 
 function writeSseEvent(res: Response, event: ChatStreamEvent): void {
@@ -26,7 +24,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
     try {
       const input = chatRequestSchema.parse(req.body);
       const { supabase, user } = req.auth!;
-      const openai = deps.getOpenAI();
+      const ai = deps.getAiProvider();
 
       const conversation = await ensureConversation({
         supabase,
@@ -50,25 +48,21 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
 
       const { chunks, citations } = await retrieveRelevantChunks({
         supabase,
-        openai,
+        ai,
         query: input.message,
         topK: input.topK,
         documentIds: conversation.documentIds,
-        embeddingModel: deps.embeddingModel,
       });
 
-      const messages = buildRagMessages(history, chunks, input.message);
+      const systemPrompt = buildRagSystemPrompt(chunks);
 
       if (!input.stream) {
-        const completion = await openai.chat.completions.create({
-          model: deps.chatModel,
+        const answer = await ai.generateChatAnswer({
+          systemPrompt,
+          history,
+          userMessage: input.message,
           temperature: 0.2,
-          messages,
         });
-
-        const answer =
-          completion.choices[0]?.message?.content?.trim() ||
-          "I could not generate a response from the available context.";
 
         const messageId = await persistMessage({
           supabase,
@@ -103,19 +97,14 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       let fullAnswer = "";
 
       try {
-        const completionStream = await openai.chat.completions.create({
-          model: deps.chatModel,
+        for await (const delta of ai.streamChatAnswer({
+          systemPrompt,
+          history,
+          userMessage: input.message,
           temperature: 0.2,
-          stream: true,
-          messages,
-        });
-
-        for await (const part of completionStream) {
-          const delta = part.choices[0]?.delta?.content;
-          if (delta) {
-            fullAnswer += delta;
-            writeSseEvent(res, { type: "delta", text: delta });
-          }
+        })) {
+          fullAnswer += delta;
+          writeSseEvent(res, { type: "delta", text: delta });
         }
 
         const finalAnswer =

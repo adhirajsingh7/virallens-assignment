@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { normalizeL2 } from "../lib/ai.js";
 import {
   buildConversationTitle,
-  buildRagMessages,
+  buildRagSystemPrompt,
   toCitations,
 } from "../services/rag.js";
 
@@ -35,37 +36,28 @@ describe("rag helpers", () => {
     ]);
   });
 
-  it("builds grounded system prompt with numbered excerpts and history", () => {
-    const messages = buildRagMessages(
-      [
-        { role: "user", content: "Hi" },
-        { role: "assistant", content: "Hello!" },
-      ],
-      [
-        {
-          id: "chunk-1",
-          document_id: "doc-1",
-          document_title: "Handbook",
-          chunk_index: 0,
-          content: "Vacation policy provides 20 days per year.",
-          metadata: { pageNumber: 3 },
-          similarity: 0.91,
-          score: 0.04,
-        },
-      ],
-      "How many vacation days do we get?",
-    );
+  it("builds grounded system prompt with numbered excerpts", () => {
+    const systemPrompt = buildRagSystemPrompt([
+      {
+        id: "chunk-1",
+        document_id: "doc-1",
+        document_title: "Handbook",
+        chunk_index: 0,
+        content: "Vacation policy provides 20 days per year.",
+        metadata: { pageNumber: 3 },
+        similarity: 0.91,
+        score: 0.04,
+      },
+    ]);
 
-    expect(messages).toHaveLength(4);
-    expect(messages[0]?.role).toBe("system");
-    expect(String(messages[0]?.content)).toContain('[1] Source: "Handbook", p. 3');
-    expect(String(messages[0]?.content)).toContain(
-      "Vacation policy provides 20 days per year.",
-    );
-    expect(messages[3]).toEqual({
-      role: "user",
-      content: "How many vacation days do we get?",
-    });
+    expect(systemPrompt).toContain('[1] Source: "Handbook", p. 3');
+    expect(systemPrompt).toContain("Vacation policy provides 20 days per year.");
+  });
+
+  it("normalizes embedding vectors to unit length", () => {
+    const normalized = normalizeL2([3, 4]);
+    expect(normalized[0]).toBeCloseTo(0.6);
+    expect(normalized[1]).toBeCloseTo(0.8);
   });
 
   it("truncates long conversation titles cleanly", () => {

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@ask-my-docs/shared": "workspace:*",
+    "@google/genai": "^3.9.0",
     "@supabase/supabase-js": "^2.49.1",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",

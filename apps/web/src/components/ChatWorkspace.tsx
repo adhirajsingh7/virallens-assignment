@@ -446,7 +446,7 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
 
           <span className="hidden items-center gap-1.5 rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 sm:inline-flex">
             <FileSearch className="h-3.5 w-3.5" />
-            Hybrid RAG · gpt-4o-mini
+            Hybrid RAG · Gemini 2.5 Flash
           </span>
         </header>
 

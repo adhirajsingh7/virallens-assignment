@@ -1,8 +1,10 @@
-import type OpenAI from "openai";
-import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import type { Citation, Database } from "@ask-my-docs/shared";
+import {
+  formatVectorForPg,
+  type AiProvider,
+  type ChatTurnMessage,
+} from "../lib/ai.js";
 import { AppError, NotFoundError } from "../lib/errors.js";
-import { embedTexts, formatVectorForPg } from "../lib/openai.js";
 import type { AppSupabaseClient } from "../lib/supabase.js";
 
 type MatchedChunkRow =
@@ -13,10 +15,7 @@ export interface RetrievedContext {
   citations: Citation[];
 }
 
-export interface ChatHistoryMessage {
-  role: "user" | "assistant";
-  content: string;
-}
+export type ChatHistoryMessage = ChatTurnMessage;
 
 const MAX_HISTORY_MESSAGES = 10;
 
@@ -61,11 +60,7 @@ export function toCitations(rows: MatchedChunkRow[]): Citation[] {
   });
 }
 
-export function buildRagMessages(
-  history: ChatHistoryMessage[],
-  chunks: MatchedChunkRow[],
-  userMessage: string,
-): ChatCompletionMessageParam[] {
+export function buildRagSystemPrompt(chunks: MatchedChunkRow[]): string {
   const contextBlock =
     chunks.length > 0
       ? chunks
@@ -77,7 +72,7 @@ export function buildRagMessages(
           .join("\n\n---\n\n")
       : "No matching document excerpts were retrieved for this query.";
 
-  const systemPrompt = [
+  return [
     "You are Ask My Docs, a helpful document question-answering assistant.",
     "Answer the user's question using ONLY the provided document excerpts below.",
     "When citing facts from an excerpt, include inline source citations like [1] or [2] matching the excerpt numbers.",
@@ -87,39 +82,18 @@ export function buildRagMessages(
     "Retrieved Document Excerpts:",
     contextBlock,
   ].join("\n");
-
-  const recentHistory = history.slice(-MAX_HISTORY_MESSAGES).map(
-    (msg): ChatCompletionMessageParam => ({
-      role: msg.role,
-      content: msg.content,
-    }),
-  );
-
-  return [
-    { role: "system", content: systemPrompt },
-    ...recentHistory,
-    { role: "user", content: userMessage },
-  ];
 }
 
 export async function retrieveRelevantChunks(params: {
   supabase: AppSupabaseClient;
-  openai: OpenAI;
+  ai: AiProvider;
   query: string;
   topK: number;
   documentIds?: string[] | null;
-  embeddingModel?: string;
 }): Promise<RetrievedContext> {
-  const {
-    supabase,
-    openai,
-    query,
-    topK,
-    documentIds,
-    embeddingModel = "text-embedding-3-small",
-  } = params;
+  const { supabase, ai, query, topK, documentIds } = params;
 
-  const [queryEmbedding] = await embedTexts(openai, [query], embeddingModel);
+  const [queryEmbedding] = await ai.embedTexts([query], "RETRIEVAL_QUERY");
 
   const { data, error } = await supabase.rpc("match_document_chunks", {
     query_text: query,
@@ -267,7 +241,6 @@ export async function persistMessage(params: {
     );
   }
 
-  // Touch conversation updated_at so recent chats bubble to the top.
   await supabase
     .from("conversations")
     .update({ updated_at: new Date().toISOString() })

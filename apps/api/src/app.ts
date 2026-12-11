@@ -1,9 +1,8 @@
 import cors from "cors";
 import express, { type Express, type RequestHandler } from "express";
 import helmet from "helmet";
-import type OpenAI from "openai";
 import { parseCorsOrigins, type Env } from "./config/env.js";
-import { createOpenAIClient } from "./lib/openai.js";
+import { createAiProviderFromEnv, type AiProvider } from "./lib/ai.js";
 import { createRequireAuth } from "./middleware/auth.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { createChatRouter } from "./routes/chat.js";
@@ -14,7 +13,7 @@ import { createHealthRouter } from "./routes/health.js";
 export interface AppDependencies {
   env: Env;
   authMiddleware?: RequestHandler;
-  getOpenAI?: () => OpenAI;
+  getAiProvider?: () => AiProvider;
 }
 
 export function createApp(deps: AppDependencies): Express {
@@ -24,14 +23,14 @@ export function createApp(deps: AppDependencies): Express {
   const allowedOrigins = parseCorsOrigins(env.CORS_ORIGIN);
   const requireAuth = deps.authMiddleware ?? createRequireAuth(env);
 
-  let cachedOpenAI: OpenAI | null = null;
-  const getOpenAI =
-    deps.getOpenAI ??
+  let cachedAiProvider: AiProvider | null = null;
+  const getAiProvider =
+    deps.getAiProvider ??
     (() => {
-      if (!cachedOpenAI) {
-        cachedOpenAI = createOpenAIClient(env.OPENAI_API_KEY);
+      if (!cachedAiProvider) {
+        cachedAiProvider = createAiProviderFromEnv(env);
       }
-      return cachedOpenAI;
+      return cachedAiProvider;
     });
 
   app.use(helmet());
@@ -49,8 +48,7 @@ export function createApp(deps: AppDependencies): Express {
     "/api/documents",
     requireAuth,
     createDocumentsRouter({
-      getOpenAI,
-      embeddingModel: env.OPENAI_EMBEDDING_MODEL,
+      getAiProvider,
       maxFileSizeMb: env.MAX_FILE_SIZE_MB,
     }),
   );
@@ -61,9 +59,7 @@ export function createApp(deps: AppDependencies): Express {
     "/api/chat",
     requireAuth,
     createChatRouter({
-      getOpenAI,
-      embeddingModel: env.OPENAI_EMBEDDING_MODEL,
-      chatModel: env.OPENAI_CHAT_MODEL,
+      getAiProvider,
     }),
   );
 

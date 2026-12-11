@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type OpenAI from "openai";
 import type { Database } from "@ask-my-docs/shared";
+import { formatVectorForPg, type AiProvider } from "../lib/ai.js";
 import { AppError } from "../lib/errors.js";
-import { embedTexts, formatVectorForPg } from "../lib/openai.js";
 import type { AppSupabaseClient } from "../lib/supabase.js";
 import { chunkDocumentSegments } from "./chunker.js";
 import { extractDocumentSegments } from "./extractText.js";
@@ -15,7 +14,7 @@ const CHUNK_INSERT_BATCH_SIZE = 100;
 
 export interface IngestDocumentParams {
   supabase: AppSupabaseClient;
-  openai: OpenAI;
+  ai: AiProvider;
   userId: string;
   file: {
     originalname: string;
@@ -24,7 +23,6 @@ export interface IngestDocumentParams {
     buffer: Buffer;
   };
   title?: string;
-  embeddingModel?: string;
 }
 
 export function sanitizeFileName(fileName: string): string {
@@ -45,14 +43,7 @@ export function deriveDocumentTitle(fileName: string, customTitle?: string): str
 export async function ingestDocument(
   params: IngestDocumentParams,
 ): Promise<DocumentRow> {
-  const {
-    supabase,
-    openai,
-    userId,
-    file,
-    title,
-    embeddingModel = "text-embedding-3-small",
-  } = params;
+  const { supabase, ai, userId, file, title } = params;
 
   // Validate and extract text before storing so empty/unsupported files fail fast.
   const { segments } = await extractDocumentSegments(
@@ -107,10 +98,9 @@ export async function ingestDocument(
   }
 
   try {
-    const embeddings = await embedTexts(
-      openai,
+    const embeddings = await ai.embedTexts(
       chunks.map((chunk) => chunk.content),
-      embeddingModel,
+      "RETRIEVAL_DOCUMENT",
     );
 
     const rowsToInsert = chunks.map((chunk, index) => ({
