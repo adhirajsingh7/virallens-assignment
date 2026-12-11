@@ -1,0 +1,568 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import {
+  AlertCircle,
+  ArrowUp,
+  FileSearch,
+  Loader2,
+  Menu,
+  Sparkles,
+  X,
+} from "lucide-react";
+import type { Citation } from "@ask-my-docs/shared";
+import {
+  deleteConversation,
+  deleteDocument,
+  fetchConversationMessages,
+  fetchConversations,
+  fetchDocuments,
+  streamChat,
+  uploadDocument,
+  type ConversationRow,
+  type DocumentRow,
+  type MessageRow,
+} from "@/lib/api";
+import { createClient } from "@/lib/supabase/client";
+import { CitationPills } from "./CitationPills";
+import { DocumentSidebar } from "./DocumentSidebar";
+
+interface ChatWorkspaceProps {
+  userEmail: string;
+}
+
+interface UiMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  citations: Citation[];
+  streaming?: boolean;
+}
+
+const STARTER_PROMPTS = [
+  "Summarize the main takeaways across my uploaded documents.",
+  "What key deadlines, action items, or numbers are mentioned?",
+  "Compare the main topics covered in these files.",
+];
+
+export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
+  const supabase = useMemo(() => createClient(), []);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [initializing, setInitializing] = useState(true);
+  const [documents, setDocuments] = useState<DocumentRow[]>([]);
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState<string[]>([]);
+  const [conversations, setConversations] = useState<ConversationRow[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<
+    string | null
+  >(null);
+  const [messages, setMessages] = useState<UiMessage[]>([]);
+  const [input, setInput] = useState("");
+
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [streaming, setStreaming] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const getFreshToken = useCallback(async (): Promise<string> => {
+    const { data, error } = await supabase.auth.getSession();
+    if (error || !data.session?.access_token) {
+      throw new Error("Your session has expired. Please sign in again.");
+    }
+    setAccessToken(data.session.access_token);
+    return data.session.access_token;
+  }, [supabase]);
+
+  const loadWorkspaceData = useCallback(
+    async (token: string) => {
+      const [docs, convs] = await Promise.all([
+        fetchDocuments(token),
+        fetchConversations(token),
+      ]);
+      setDocuments(docs);
+      setConversations(convs);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    let active = true;
+
+    async function init() {
+      try {
+        const token = await getFreshToken();
+        if (!active) return;
+        await loadWorkspaceData(token);
+      } catch (err) {
+        if (active) {
+          setChatError(
+            err instanceof Error ? err.message : "Failed to load workspace",
+          );
+        }
+      } finally {
+        if (active) {
+          setInitializing(false);
+        }
+      }
+    }
+
+    void init();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setAccessToken(session?.access_token ?? null);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [getFreshToken, loadWorkspaceData, supabase]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  async function handleUploadFile(file: File) {
+    setUploadError(null);
+    setUploading(true);
+    try {
+      const token = accessToken ?? (await getFreshToken());
+      const uploaded = await uploadDocument(token, file);
+      setDocuments((prev) => [uploaded, ...prev]);
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : "Failed to upload document",
+      );
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function handleToggleDocument(documentId: string) {
+    setSelectedDocumentIds((prev) =>
+      prev.includes(documentId)
+        ? prev.filter((id) => id !== documentId)
+        : [...prev, documentId],
+    );
+  }
+
+  async function handleDeleteDocument(documentId: string) {
+    setUploadError(null);
+    try {
+      const token = accessToken ?? (await getFreshToken());
+      await deleteDocument(token, documentId);
+      setDocuments((prev) => prev.filter((doc) => doc.id !== documentId));
+      setSelectedDocumentIds((prev) => prev.filter((id) => id !== documentId));
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : "Failed to delete document",
+      );
+    }
+  }
+
+  async function handleSelectConversation(conversationId: string) {
+    setChatError(null);
+    setMobileSidebarOpen(false);
+    try {
+      const token = accessToken ?? (await getFreshToken());
+      const { conversation, messages: history } =
+        await fetchConversationMessages(token, conversationId);
+
+      setActiveConversationId(conversation.id);
+      setSelectedDocumentIds(conversation.document_ids ?? []);
+      setMessages(
+        history.map((m: MessageRow) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          citations: Array.isArray(m.citations) ? m.citations : [],
+        })),
+      );
+    } catch (err) {
+      setChatError(
+        err instanceof Error ? err.message : "Failed to load chat history",
+      );
+    }
+  }
+
+  function handleNewChat() {
+    abortControllerRef.current?.abort();
+    setActiveConversationId(null);
+    setMessages([]);
+    setChatError(null);
+    setStreaming(false);
+    setMobileSidebarOpen(false);
+  }
+
+  async function handleDeleteConversation(conversationId: string) {
+    setChatError(null);
+    try {
+      const token = accessToken ?? (await getFreshToken());
+      await deleteConversation(token, conversationId);
+      setConversations((prev) => prev.filter((c) => c.id !== conversationId));
+      if (activeConversationId === conversationId) {
+        setActiveConversationId(null);
+        setMessages([]);
+      }
+    } catch (err) {
+      setChatError(
+        err instanceof Error ? err.message : "Failed to delete conversation",
+      );
+    }
+  }
+
+  async function sendMessage(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed || streaming) {
+      return;
+    }
+
+    setChatError(null);
+    setInput("");
+    setStreaming(true);
+
+    const tempUserId = `temp-user-${Date.now()}`;
+    const tempAssistantId = `temp-assistant-${Date.now()}`;
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: tempUserId,
+        role: "user",
+        content: trimmed,
+        citations: [],
+      },
+      {
+        id: tempAssistantId,
+        role: "assistant",
+        content: "",
+        citations: [],
+        streaming: true,
+      },
+    ]);
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    try {
+      const token = accessToken ?? (await getFreshToken());
+      let resolvedConversationId = activeConversationId;
+
+      await streamChat(
+        token,
+        {
+          ...(activeConversationId
+            ? { conversationId: activeConversationId }
+            : {}),
+          message: trimmed,
+          ...(selectedDocumentIds.length > 0
+            ? { documentIds: selectedDocumentIds }
+            : {}),
+          topK: 8,
+        },
+        (event) => {
+          if (event.type === "meta") {
+            resolvedConversationId = event.conversationId;
+            setActiveConversationId(event.conversationId);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAssistantId
+                  ? { ...m, citations: event.citations }
+                  : m,
+              ),
+            );
+          } else if (event.type === "delta") {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAssistantId
+                  ? { ...m, content: m.content + event.text }
+                  : m,
+              ),
+            );
+          } else if (event.type === "done") {
+            resolvedConversationId = event.conversationId;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAssistantId
+                  ? {
+                      ...m,
+                      id: event.messageId,
+                      citations: event.citations,
+                      streaming: false,
+                    }
+                  : m,
+              ),
+            );
+          } else if (event.type === "error") {
+            setChatError(event.message);
+          }
+        },
+        controller.signal,
+      );
+
+      if (resolvedConversationId) {
+        const updatedConvs = await fetchConversations(token);
+        setConversations(updatedConvs);
+      }
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        setChatError(
+          err instanceof Error ? err.message : "Failed to send message",
+        );
+        setMessages((prev) =>
+          prev.filter(
+            (m) => m.id !== tempAssistantId || m.content.trim().length > 0,
+          ),
+        );
+      }
+    } finally {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === tempAssistantId ? { ...m, streaming: false } : m,
+        ),
+      );
+      setStreaming(false);
+      abortControllerRef.current = null;
+    }
+  }
+
+  function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void sendMessage(input);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void sendMessage(input);
+    }
+  }
+
+  const readyDocumentCount = documents.filter(
+    (doc) => doc.status === "ready",
+  ).length;
+
+  const activeConversation = conversations.find(
+    (c) => c.id === activeConversationId,
+  );
+
+  const scopeLabel =
+    selectedDocumentIds.length > 0
+      ? `Scoped to ${selectedDocumentIds.length} selected document${selectedDocumentIds.length === 1 ? "" : "s"}`
+      : readyDocumentCount > 0
+        ? `Searching all ${readyDocumentCount} ready document${readyDocumentCount === 1 ? "" : "s"}`
+        : "Upload a document to begin";
+
+  return (
+    <div className="flex h-screen overflow-hidden bg-slate-50">
+      {/* Desktop Sidebar */}
+      <div className="hidden w-80 shrink-0 lg:block">
+        <DocumentSidebar
+          userEmail={userEmail}
+          documents={documents}
+          selectedDocumentIds={selectedDocumentIds}
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          uploading={uploading}
+          uploadError={uploadError}
+          onUploadFile={handleUploadFile}
+          onToggleDocument={handleToggleDocument}
+          onClearDocumentFilter={() => setSelectedDocumentIds([])}
+          onDeleteDocument={handleDeleteDocument}
+          onNewChat={handleNewChat}
+          onSelectConversation={handleSelectConversation}
+          onDeleteConversation={handleDeleteConversation}
+        />
+      </div>
+
+      {/* Mobile Sidebar Drawer */}
+      {mobileSidebarOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/40"
+            onClick={() => setMobileSidebarOpen(false)}
+          />
+          <div className="relative z-10 flex h-full w-80 max-w-[85vw] flex-col bg-white shadow-xl">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(false)}
+              className="absolute top-3 right-3 z-20 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+              aria-label="Close sidebar"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <DocumentSidebar
+              userEmail={userEmail}
+              documents={documents}
+              selectedDocumentIds={selectedDocumentIds}
+              conversations={conversations}
+              activeConversationId={activeConversationId}
+              uploading={uploading}
+              uploadError={uploadError}
+              onUploadFile={handleUploadFile}
+              onToggleDocument={handleToggleDocument}
+              onClearDocumentFilter={() => setSelectedDocumentIds([])}
+              onDeleteDocument={handleDeleteDocument}
+              onNewChat={handleNewChat}
+              onSelectConversation={handleSelectConversation}
+              onDeleteConversation={handleDeleteConversation}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Main Chat Panel */}
+      <main className="flex min-w-0 flex-1 flex-col">
+        <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 lg:hidden"
+              aria-label="Open documents and chats"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-semibold text-slate-900">
+                {activeConversation?.title ?? "New Document Chat"}
+              </h1>
+              <p className="truncate text-xs text-slate-500">{scopeLabel}</p>
+            </div>
+          </div>
+
+          <span className="hidden items-center gap-1.5 rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 sm:inline-flex">
+            <FileSearch className="h-3.5 w-3.5" />
+            Hybrid RAG · gpt-4o-mini
+          </span>
+        </header>
+
+        {/* Chat Feed */}
+        <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+          <div className="mx-auto max-w-3xl space-y-5">
+            {initializing ? (
+              <div className="flex items-center justify-center py-20 text-sm text-slate-500">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin text-indigo-600" />
+                Loading your workspace...
+              </div>
+            ) : messages.length === 0 ? (
+              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xs">
+                <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+                  <Sparkles className="h-6 w-6" />
+                </div>
+                <h2 className="text-lg font-semibold text-slate-900">
+                  Ask questions about your documents
+                </h2>
+                <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-500">
+                  {readyDocumentCount > 0
+                    ? "Your documents are indexed and ready. Ask anything below and click citations to inspect the exact source passages."
+                    : "Upload a PDF, TXT, or DOCX file in the sidebar first, then ask questions grounded in your uploaded content."}
+                </p>
+
+                {readyDocumentCount > 0 && (
+                  <div className="mt-6 grid gap-2 sm:grid-cols-3">
+                    {STARTER_PROMPTS.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => void sendMessage(prompt)}
+                        className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-left text-xs leading-relaxed text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/50"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              messages.map((message) => (
+                <div
+                  key={message.id}
+                  className={`flex ${
+                    message.role === "user" ? "justify-end" : "justify-start"
+                  }`}
+                >
+                  <div
+                    className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[80%] ${
+                      message.role === "user"
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "border border-slate-200 bg-white text-slate-800 shadow-xs"
+                    }`}
+                  >
+                    <div className="whitespace-pre-wrap">
+                      {message.content ||
+                        (message.streaming ? "Searching documents..." : "")}
+                      {message.streaming && message.content && (
+                        <span className="ml-1 inline-block h-4 w-1.5 animate-pulse rounded-xs bg-indigo-500 align-middle" />
+                      )}
+                    </div>
+
+                    {message.role === "assistant" && (
+                      <CitationPills citations={message.citations} />
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+
+            {chatError && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{chatError}</span>
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
+        </div>
+
+        {/* Composer */}
+        <div className="border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
+          <form
+            onSubmit={handleFormSubmit}
+            className="mx-auto flex max-w-3xl items-end gap-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-2 focus-within:border-indigo-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-500/15"
+          >
+            <textarea
+              rows={1}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={
+                readyDocumentCount > 0
+                  ? "Ask a question about your documents..."
+                  : "Upload a document in the sidebar, or ask a question..."
+              }
+              className="max-h-40 min-h-[40px] flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-slate-900 outline-none placeholder:text-slate-400"
+            />
+
+            <button
+              type="submit"
+              disabled={!input.trim() || streaming}
+              aria-label="Send message"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+            >
+              {streaming ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ArrowUp className="h-4 w-4" />
+              )}
+            </button>
+          </form>
+        </div>
+      </main>
+    </div>
+  );
+}
