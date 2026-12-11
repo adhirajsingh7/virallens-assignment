@@ -48,7 +48,7 @@ export function createApp(deps: AppDependencies): Express {
     "/api/documents",
     requireAuth,
     createDocumentsRouter({
-      getAiProvider,
+      indexingEnabled: Boolean(env.SUPABASE_SECRET_KEY?.trim()),
       maxFileSizeMb: env.MAX_FILE_SIZE_MB,
     }),
   );

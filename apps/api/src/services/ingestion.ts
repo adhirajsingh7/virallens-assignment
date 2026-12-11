@@ -1,20 +1,16 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { Database } from "@ask-my-docs/shared";
-import { formatVectorForPg, type AiProvider } from "../lib/ai.js";
-import { AppError } from "../lib/errors.js";
+import { AppError, NotFoundError } from "../lib/errors.js";
 import type { AppSupabaseClient } from "../lib/supabase.js";
-import { chunkDocumentSegments } from "./chunker.js";
-import { extractDocumentSegments } from "./extractText.js";
+import { resolveDocumentKind } from "./extractText.js";
 
 export type DocumentRow = Database["public"]["Tables"]["documents"]["Row"];
 
 const STORAGE_BUCKET = "documents";
-const CHUNK_INSERT_BATCH_SIZE = 100;
 
 export interface IngestDocumentParams {
   supabase: AppSupabaseClient;
-  ai: AiProvider;
   userId: string;
   file: {
     originalname: string;
@@ -23,11 +19,105 @@ export interface IngestDocumentParams {
     buffer: Buffer;
   };
   title?: string;
+  replaceDocumentId?: string;
+}
+
+export interface IngestDocumentResult {
+  document: DocumentRow;
+  supersededDocumentId: string | null;
+}
+
+interface PreviousVersionInfo {
+  id: string;
+  version_group_id: string;
+  version_number: number;
+}
+
+async function resolvePreviousVersion(
+  supabase: AppSupabaseClient,
+  safeName: string,
+  docTitle: string,
+  replaceDocumentId?: string,
+): Promise<PreviousVersionInfo | null> {
+  if (replaceDocumentId) {
+    const { data: target, error } = await supabase
+      .from("documents")
+      .select("id, version_group_id, version_number, is_latest")
+      .eq("id", replaceDocumentId)
+      .maybeSingle();
+
+    if (error) {
+      throw new AppError(
+        500,
+        "DOCUMENT_FETCH_FAILED",
+        `Failed to fetch document to replace: ${error.message}`,
+      );
+    }
+
+    if (!target) {
+      throw new NotFoundError("Document to replace not found");
+    }
+
+    if (target.is_latest) {
+      return {
+        id: target.id,
+        version_group_id: target.version_group_id,
+        version_number: target.version_number,
+      };
+    }
+
+    const { data: latestInGroup, error: latestError } = await supabase
+      .from("documents")
+      .select("id, version_group_id, version_number")
+      .eq("version_group_id", target.version_group_id)
+      .eq("is_latest", true)
+      .maybeSingle();
+
+    if (latestError) {
+      throw new AppError(
+        500,
+        "DOCUMENT_FETCH_FAILED",
+        `Failed to fetch latest document version: ${latestError.message}`,
+      );
+    }
+
+    return latestInGroup ?? {
+      id: target.id,
+      version_group_id: target.version_group_id,
+      version_number: target.version_number,
+    };
+  }
+
+  const { data: latestDocs, error } = await supabase
+    .from("documents")
+    .select("id, version_group_id, version_number, title, file_name")
+    .eq("is_latest", true);
+
+  if (error || !latestDocs) {
+    return null;
+  }
+
+  const normalizedTitle = docTitle.trim().toLowerCase();
+  const match = latestDocs.find(
+    (d) =>
+      d.file_name === safeName ||
+      d.title.trim().toLowerCase() === normalizedTitle,
+  );
+
+  if (!match) {
+    return null;
+  }
+
+  return {
+    id: match.id,
+    version_group_id: match.version_group_id,
+    version_number: match.version_number,
+  };
 }
 
 export function sanitizeFileName(fileName: string): string {
   const base = path.basename(fileName).trim() || "document";
-  return base.replace(/[^a-zA-Z0-9._-]/g, "_");
+  return base === "." || base === ".." ? "document" : base.replace(/[^a-zA-Z0-9._-]/g, "_");
 }
 
 export function deriveDocumentTitle(fileName: string, customTitle?: string): string {
@@ -42,21 +132,27 @@ export function deriveDocumentTitle(fileName: string, customTitle?: string): str
 
 export async function ingestDocument(
   params: IngestDocumentParams,
-): Promise<DocumentRow> {
-  const { supabase, ai, userId, file, title } = params;
-
-  // Validate and extract text before storing so empty/unsupported files fail fast.
-  const { segments } = await extractDocumentSegments(
-    file.buffer,
-    file.originalname,
-    file.mimetype,
-  );
-  const chunks = chunkDocumentSegments(segments);
+): Promise<IngestDocumentResult> {
+  const { supabase, userId, file, title, replaceDocumentId } = params;
+  resolveDocumentKind(file.originalname, file.mimetype);
 
   const documentId = randomUUID();
   const safeName = sanitizeFileName(file.originalname);
   const filePath = `${userId}/${documentId}/${safeName}`;
   const docTitle = deriveDocumentTitle(file.originalname, title);
+
+  const previousVersion = await resolvePreviousVersion(
+    supabase,
+    safeName,
+    docTitle,
+    replaceDocumentId,
+  );
+  const versionGroupId = previousVersion
+    ? previousVersion.version_group_id
+    : randomUUID();
+  const versionNumber = previousVersion
+    ? previousVersion.version_number + 1
+    : 1;
 
   const { error: uploadError } = await supabase.storage
     .from(STORAGE_BUCKET)
@@ -83,13 +179,26 @@ export async function ingestDocument(
       file_path: filePath,
       mime_type: file.mimetype || "application/octet-stream",
       size_bytes: file.size,
-      status: "processing",
+      status: "pending",
+      indexing_total_chunks: 0,
+      version_group_id: versionGroupId,
+      version_number: versionNumber,
+      // Keep previous version active until the new version finishes indexing.
+      is_latest: previousVersion ? false : true,
     })
     .select()
     .single();
 
   if (insertDocError || !createdDoc) {
     await supabase.storage.from(STORAGE_BUCKET).remove([filePath]);
+    if (insertDocError?.code === "23505" &&
+        insertDocError.message.includes("document_indexing_jobs")) {
+      throw new AppError(
+        409,
+        "DOCUMENT_INDEXING_IN_PROGRESS",
+        "A version of this document is already queued or indexing.",
+      );
+    }
     throw new AppError(
       500,
       "DOCUMENT_CREATE_FAILED",
@@ -97,73 +206,7 @@ export async function ingestDocument(
     );
   }
 
-  try {
-    const embeddings = await ai.embedTexts(
-      chunks.map((chunk) => chunk.content),
-      "RETRIEVAL_DOCUMENT",
-    );
-
-    const rowsToInsert = chunks.map((chunk, index) => ({
-      document_id: documentId,
-      user_id: userId,
-      chunk_index: chunk.chunkIndex,
-      content: chunk.content,
-      metadata: chunk.metadata,
-      embedding: formatVectorForPg(embeddings[index]!),
-    }));
-
-    for (let i = 0; i < rowsToInsert.length; i += CHUNK_INSERT_BATCH_SIZE) {
-      const batch = rowsToInsert.slice(i, i + CHUNK_INSERT_BATCH_SIZE);
-      const { error: chunkError } = await supabase
-        .from("document_chunks")
-        .insert(batch);
-
-      if (chunkError) {
-        throw new Error(`Failed to store document chunks: ${chunkError.message}`);
-      }
-    }
-
-    const { data: readyDoc, error: updateError } = await supabase
-      .from("documents")
-      .update({
-        status: "ready",
-        chunk_count: chunks.length,
-        error_message: null,
-      })
-      .eq("id", documentId)
-      .select()
-      .single();
-
-    if (updateError || !readyDoc) {
-      throw new Error(
-        `Failed to finalize document status: ${updateError?.message ?? "Unknown error"}`,
-      );
-    }
-
-    return readyDoc;
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Document processing failed";
-
-    await supabase
-      .from("document_chunks")
-      .delete()
-      .eq("document_id", documentId);
-
-    await supabase
-      .from("documents")
-      .update({
-        status: "failed",
-        error_message: message.slice(0, 500),
-      })
-      .eq("id", documentId);
-
-    if (err instanceof AppError) {
-      throw err;
-    }
-
-    throw new AppError(500, "DOCUMENT_INGESTION_FAILED", message);
-  }
+  return { document: createdDoc, supersededDocumentId: null };
 }
 
 export async function deleteDocumentAndAssets(
@@ -172,7 +215,7 @@ export async function deleteDocumentAndAssets(
 ): Promise<void> {
   const { data: existing, error: fetchError } = await supabase
     .from("documents")
-    .select("id, file_path")
+    .select("id, file_path, version_group_id, is_latest, status")
     .eq("id", documentId)
     .maybeSingle();
 
@@ -188,10 +231,34 @@ export async function deleteDocumentAndAssets(
     throw new AppError(404, "NOT_FOUND", "Document not found");
   }
 
+  if (!existing.is_latest && existing.status !== "ready") {
+    const result = await supabase.from("documents").delete()
+      .eq("id", documentId).eq("is_latest", false).select("id");
+    if (result.error) {
+      throw new AppError(500, "DOCUMENT_DELETE_FAILED", "Failed to delete the queued document.");
+    }
+    if (!result.data.length) {
+      throw new AppError(409, "DOCUMENT_STATUS_CHANGED", "The document just became ready. Refresh the library before deleting it.");
+    }
+    await supabase.storage.from(STORAGE_BUCKET).remove([existing.file_path]);
+    return;
+  }
+
+  // Delete all versions in the same version group so no superseded files or chunks linger.
+  const { data: groupDocs } = await supabase
+    .from("documents")
+    .select("id, file_path")
+    .eq("version_group_id", existing.version_group_id);
+
+  const filePaths = (groupDocs && groupDocs.length > 0
+    ? groupDocs
+    : [existing]
+  ).map((d) => d.file_path);
+
   const { error: deleteError } = await supabase
     .from("documents")
     .delete()
-    .eq("id", documentId);
+    .eq("version_group_id", existing.version_group_id);
 
   if (deleteError) {
     throw new AppError(
@@ -203,11 +270,11 @@ export async function deleteDocumentAndAssets(
 
   const { error: storageError } = await supabase.storage
     .from(STORAGE_BUCKET)
-    .remove([existing.file_path]);
+    .remove(filePaths);
 
   if (storageError) {
     console.warn(
-      `Deleted DB record for document ${documentId}, but storage cleanup failed:`,
+      `Deleted DB record(s) for document ${documentId}, but storage cleanup failed:`,
       storageError.message,
     );
   }

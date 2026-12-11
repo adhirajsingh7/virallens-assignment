@@ -23,6 +23,7 @@ export const citationSchema = z.object({
   documentTitle: z.string(),
   chunkIndex: z.number().int().nonnegative(),
   pageNumber: z.number().int().positive().nullable().optional(),
+  hasTable: z.boolean().optional(),
   similarity: z.number(),
   snippet: z.string(),
 });

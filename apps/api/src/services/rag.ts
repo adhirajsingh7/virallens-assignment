@@ -39,9 +39,19 @@ export function extractPageNumber(metadata: unknown): number | null {
   return null;
 }
 
+export function extractHasTable(metadata: unknown): boolean {
+  return Boolean(
+    metadata &&
+      typeof metadata === "object" &&
+      "hasTable" in metadata &&
+      (metadata as { hasTable?: unknown }).hasTable === true,
+  );
+}
+
 export function toCitations(rows: MatchedChunkRow[]): Citation[] {
   return rows.map((row, idx) => {
     const pageNumber = extractPageNumber(row.metadata);
+    const hasTable = extractHasTable(row.metadata);
     const snippet =
       row.content.length > 240
         ? `${row.content.slice(0, 237).trimEnd()}...`
@@ -54,6 +64,7 @@ export function toCitations(rows: MatchedChunkRow[]): Citation[] {
       documentTitle: row.document_title,
       chunkIndex: row.chunk_index,
       ...(pageNumber !== null ? { pageNumber } : {}),
+      ...(hasTable ? { hasTable: true } : {}),
       similarity: Number(row.similarity.toFixed(4)),
       snippet,
     };

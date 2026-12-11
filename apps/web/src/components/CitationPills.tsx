@@ -49,6 +49,11 @@ export function CitationPills({ citations }: CitationPillsProps) {
               {citation.pageNumber ? (
                 <span className="text-zinc-500">p.{citation.pageNumber}</span>
               ) : null}
+              {citation.hasTable ? (
+                <span className="rounded bg-zinc-800 px-1 text-[10px] text-zinc-400">
+                  table
+                </span>
+              ) : null}
               {isOpen ? (
                 <ChevronUp className="h-3 w-3 text-indigo-400" />
               ) : (

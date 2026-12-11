@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BadRequestError } from "../lib/errors.js";
 import {
+  convertDocxHtmlToMarkdown,
   extractDocumentSegments,
   resolveDocumentKind,
   sanitizeExtractedText,
@@ -48,5 +49,16 @@ describe("extractText", () => {
         "text/plain",
       ),
     ).rejects.toThrowError(BadRequestError);
+  });
+
+  it("converts DOCX HTML tables into Markdown tables", () => {
+    const html =
+      "<p>Summary</p><table><tr><th>Term</th><th>Value</th></tr><tr><td>Duration</td><td>12 months</td></tr></table>";
+    const md = convertDocxHtmlToMarkdown(html);
+
+    expect(md).toContain("Summary");
+    expect(md).toContain("| Term | Value |");
+    expect(md).toContain("| --- | --- |");
+    expect(md).toContain("| Duration | 12 months |");
   });
 });

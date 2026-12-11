@@ -91,12 +91,18 @@ export type Database = {
           file_name: string
           file_path: string
           id: string
+          indexing_total_chunks: number | null
+          is_latest: boolean
           mime_type: string
           size_bytes: number
           status: string
+          superseded_at: string | null
+          superseded_by: string | null
           title: string
           updated_at: string
           user_id: string
+          version_group_id: string
+          version_number: number
         }
         Insert: {
           chunk_count?: number
@@ -105,12 +111,18 @@ export type Database = {
           file_name: string
           file_path: string
           id?: string
+          indexing_total_chunks?: number | null
+          is_latest?: boolean
           mime_type: string
           size_bytes: number
           status?: string
+          superseded_at?: string | null
+          superseded_by?: string | null
           title: string
           updated_at?: string
           user_id: string
+          version_group_id?: string
+          version_number?: number
         }
         Update: {
           chunk_count?: number
@@ -119,12 +131,18 @@ export type Database = {
           file_name?: string
           file_path?: string
           id?: string
+          indexing_total_chunks?: number | null
+          is_latest?: boolean
           mime_type?: string
           size_bytes?: number
           status?: string
+          superseded_at?: string | null
+          superseded_by?: string | null
           title?: string
           updated_at?: string
           user_id?: string
+          version_group_id?: string
+          version_number?: number
         }
         Relationships: []
       }
@@ -171,6 +189,29 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      discard_document_indexing: {
+        Args: { p_id: string; p_token: string; p_file_removed: boolean }
+        Returns: boolean
+      }
+      claim_document_indexing: {
+        Args: { p_lease_token: string }
+        Returns: { document_id: string; user_id: string; snapshot_hash: string | null; discard_requested: boolean }[]
+      }
+      checkpoint_document_indexing: {
+        Args: {
+          p_id: string
+          p_token: string
+          p_total: number
+          p_hash: string
+          p_start: number
+          p_chunks: Json
+        }
+        Returns: boolean
+      }
+      defer_document_indexing: {
+        Args: { p_id: string; p_token: string; p_retry: boolean; p_message: string }
+        Returns: undefined
+      }
       match_document_chunks: {
         Args: {
           filter_document_ids?: string[]

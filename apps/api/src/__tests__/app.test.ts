@@ -35,6 +35,11 @@ function createFakeSupabase(overrides: Record<string, unknown> = {}) {
         status: "ready",
         chunk_count: 1,
         error_message: null,
+        version_group_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        version_number: 1,
+        is_latest: true,
+        superseded_at: null,
+        superseded_by: null,
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",
       },
@@ -44,6 +49,11 @@ function createFakeSupabase(overrides: Record<string, unknown> = {}) {
   };
 
   return {
+    storage: {
+      from: () => ({
+        upload: async () => ({ error: null }),
+      }),
+    },
     from(table: keyof typeof defaultRows) {
       if (overrides[table]) {
         return overrides[table];
@@ -52,8 +62,23 @@ function createFakeSupabase(overrides: Record<string, unknown> = {}) {
         select() {
           return {
             order: async () => ({ data: defaultRows[table], error: null }),
+            or: () => ({
+              order: async () => ({ data: defaultRows[table], error: null }),
+            }),
             eq() {
               return {
+                then(resolve: (result: { data: unknown; error: null }) => unknown) {
+                  return Promise.resolve(resolve({ data: defaultRows[table], error: null }));
+                },
+                order: async () => ({ data: defaultRows[table], error: null }),
+                eq() {
+                  return {
+                    maybeSingle: async () => ({
+                      data: defaultRows[table][0] ?? null,
+                      error: null,
+                    }),
+                  };
+                },
                 maybeSingle: async () => ({
                   data: defaultRows[table][0] ?? null,
                   error: null,
@@ -151,6 +176,30 @@ describe("Express API", () => {
     expect(badIdRes.body.error.code).toBe("VALIDATION_ERROR");
   });
 
+  it("accepts an upload before creating an AI provider", async () => {
+    const mockAuth: RequestHandler = (req, _res, next) => {
+      req.auth = {
+        user: { id: "user-123" } as never,
+        accessToken: "token",
+        supabase: createFakeSupabase() as never,
+      };
+      next();
+    };
+    const getAiProvider = vi.fn(() => { throw new Error("Unexpected AI request"); });
+    const app = createApp({
+      env: { ...testEnv, SUPABASE_SECRET_KEY: "test-secret" },
+      authMiddleware: mockAuth,
+      getAiProvider,
+    });
+
+    const response = await request(app).post("/api/documents/upload")
+      .attach("file", Buffer.from("some document text"), "Guide.txt");
+
+    expect(response.status).toBe(202);
+    expect(response.body.document).toMatchObject({ status: "pending", indexing_total_chunks: 0 });
+    expect(getAiProvider).not.toHaveBeenCalled();
+  });
+
   it("runs non-streaming RAG chat and returns grounded answer with citations", async () => {
     const mockAuth: RequestHandler = (req, _res, next) => {
       req.auth = {
@@ -239,5 +288,49 @@ describe("Express API", () => {
     expect(res.text).toContain('"type":"delta","text":"Hello "');
     expect(res.text).toContain('"type":"delta","text":"world [1]."');
     expect(res.text).toContain('"type":"done"');
+  });
+
+  it("returns version history for a document", async () => {
+    const authMiddleware: RequestHandler = (req, _res, next) => {
+      req.auth = {
+        user: { id: "user-123" } as never,
+        accessToken: "token-123",
+        supabase: createFakeSupabase({
+          documents: {
+            select() {
+              return {
+                eq() {
+                  return {
+                    maybeSingle: async () => ({
+                      data: {
+                        version_group_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                      },
+                      error: null,
+                    }),
+                    order: async () => ({
+                      data: [
+                        { id: "v2", version_number: 2, is_latest: true },
+                        { id: "v1", version_number: 1, is_latest: false },
+                      ],
+                      error: null,
+                    }),
+                  };
+                },
+              };
+            },
+          },
+        }) as never,
+      };
+      next();
+    };
+
+    const app = createApp({ env: testEnv, authMiddleware });
+    const res = await request(app).get(
+      "/api/documents/11111111-1111-4111-8111-111111111111/versions",
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.body.versions).toHaveLength(2);
+    expect(res.body.versions[0].version_number).toBe(2);
   });
 });

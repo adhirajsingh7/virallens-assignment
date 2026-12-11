@@ -95,26 +95,47 @@ export async function fetchDocuments(token: string): Promise<DocumentRow[]> {
   return data.documents;
 }
 
+export interface UploadDocumentResult {
+  document: DocumentRow;
+  supersededDocumentId: string | null;
+}
+
 export async function uploadDocument(
   token: string,
   file: File,
-  title?: string,
-): Promise<DocumentRow> {
+  options?: { title?: string; replaceDocumentId?: string },
+): Promise<UploadDocumentResult> {
   const formData = new FormData();
   formData.append("file", file);
-  if (title?.trim()) {
-    formData.append("title", title.trim());
+  if (options?.title?.trim()) {
+    formData.append("title", options.title.trim());
+  }
+  if (options?.replaceDocumentId) {
+    formData.append("replaceDocumentId", options.replaceDocumentId);
   }
 
-  const data = await apiRequest<{ document: DocumentRow }>(
-    "/api/documents/upload",
+  const data = await apiRequest<{
+    document: DocumentRow;
+    supersededDocumentId?: string | null;
+  }>("/api/documents/upload", token, {
+    method: "POST",
+    body: formData,
+  });
+  return {
+    document: data.document,
+    supersededDocumentId: data.supersededDocumentId ?? null,
+  };
+}
+
+export async function fetchDocumentVersions(
+  token: string,
+  documentId: string,
+): Promise<DocumentRow[]> {
+  const data = await apiRequest<{ versions: DocumentRow[] }>(
+    `/api/documents/${documentId}/versions`,
     token,
-    {
-      method: "POST",
-      body: formData,
-    },
   );
-  return data.document;
+  return data.versions;
 }
 
 export async function deleteDocument(

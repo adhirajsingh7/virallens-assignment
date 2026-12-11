@@ -10,6 +10,7 @@ import {
   LogOut,
   MessageSquare,
   Plus,
+  RefreshCw,
   Trash2,
   UploadCloud,
 } from "lucide-react";
@@ -24,7 +25,7 @@ interface DocumentSidebarProps {
   activeConversationId: string | null;
   uploading: boolean;
   uploadError: string | null;
-  onUploadFile: (file: File) => Promise<void>;
+  onUploadFile: (file: File, replaceDocumentId?: string) => Promise<void>;
   onToggleDocument: (documentId: string) => void;
   onClearDocumentFilter: () => void;
   onDeleteDocument: (documentId: string) => Promise<void>;
@@ -56,6 +57,8 @@ export function DocumentSidebar({
   onDeleteConversation,
 }: DocumentSidebarProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const versionInputRef = useRef<HTMLInputElement | null>(null);
+  const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
@@ -139,6 +142,21 @@ export function DocumentSidebar({
                 }
               }}
             />
+            <input
+              ref={versionInputRef}
+              type="file"
+              accept={SUPPORTED_EXTENSIONS.join(",")}
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                const targetId = replaceTargetId;
+                setReplaceTargetId(null);
+                if (file && targetId) {
+                  void onUploadFile(file, targetId);
+                }
+              }}
+            />
 
             {uploading ? (
               <div className="flex flex-col items-center gap-1.5 py-1">
@@ -205,14 +223,21 @@ export function DocumentSidebar({
                     </button>
 
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-medium text-zinc-200">
-                        {doc.title}
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-xs font-medium text-zinc-200">
+                          {doc.title}
+                        </p>
+                        {doc.version_number > 1 && (
+                          <span className="shrink-0 rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">
+                            v{doc.version_number}
+                          </span>
+                        )}
+                      </div>
                       <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-500">
                         {doc.status === "ready" ? (
                           <span className="inline-flex items-center gap-1 text-emerald-400">
                             <CheckCircle2 className="h-3 w-3" />
-                            {doc.chunk_count} chunks
+                            Ready · {doc.chunk_count} chunks
                           </span>
                         ) : doc.status === "failed" ? (
                           <span
@@ -220,18 +245,38 @@ export function DocumentSidebar({
                             title={doc.error_message ?? "Processing failed"}
                           >
                             <AlertCircle className="h-3 w-3" />
-                            failed
+                            Failed
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-amber-400">
                             <Loader2 className="h-3 w-3 animate-spin" />
-                            {doc.status}
+                            {doc.status === "pending" ? "Queued" : "Indexing"}
+                            {!!doc.indexing_total_chunks &&
+                              ` · ${doc.chunk_count} of ${doc.indexing_total_chunks} chunks`}
                           </span>
                         )}
                         <span>·</span>
                         <span>{formatBytes(doc.size_bytes)}</span>
                       </div>
+                      {doc.status === "failed" && doc.error_message && (
+                        <p className="mt-1 text-[11px] text-red-300">{doc.error_message}</p>
+                      )}
                     </div>
+
+                    {isReady && (
+                      <button
+                        type="button"
+                        disabled={uploading}
+                        onClick={() => {
+                          setReplaceTargetId(doc.id);
+                          versionInputRef.current?.click();
+                        }}
+                        title="Upload new version (replaces old version in search)"
+                        className="rounded-md p-1 text-zinc-500 opacity-0 transition group-hover:opacity-100 hover:bg-indigo-950/60 hover:text-indigo-300 disabled:opacity-40"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      </button>
+                    )}
 
                     <button
                       type="button"

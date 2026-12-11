@@ -1,8 +1,7 @@
 import { Router } from "express";
 import multer from "multer";
 import { z } from "zod";
-import type { AiProvider } from "../lib/ai.js";
-import { BadRequestError, NotFoundError } from "../lib/errors.js";
+import { BadRequestError, NotFoundError, ServiceUnavailableError } from "../lib/errors.js";
 import {
   deleteDocumentAndAssets,
   ingestDocument,
@@ -11,7 +10,7 @@ import {
 const uuidSchema = z.string().uuid("Invalid document ID");
 
 export interface DocumentsRouterDeps {
-  getAiProvider: () => AiProvider;
+  indexingEnabled: boolean;
   maxFileSizeMb: number;
 }
 
@@ -28,16 +27,64 @@ export function createDocumentsRouter(deps: DocumentsRouterDeps): Router {
   router.get("/", async (req, res, next) => {
     try {
       const { supabase } = req.auth!;
-      const { data, error } = await supabase
+      const includeHistory = req.query.includeHistory === "true";
+
+      let query = supabase
         .from("documents")
-        .select("*")
-        .order("created_at", { ascending: false });
+        .select("*");
+
+      if (!includeHistory) {
+        query = query.or(
+          "is_latest.eq.true,and(indexing_total_chunks.not.is.null,status.in.(pending,processing,failed))",
+        );
+      }
+
+      const { data, error } = await query.order("created_at", {
+        ascending: false,
+      });
 
       if (error) {
         throw new Error(`Failed to fetch documents: ${error.message}`);
       }
 
       res.json({ documents: data ?? [] });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get("/:id/versions", async (req, res, next) => {
+    try {
+      const documentId = uuidSchema.parse(req.params.id);
+      const { supabase } = req.auth!;
+
+      const { data: doc, error: docError } = await supabase
+        .from("documents")
+        .select("version_group_id")
+        .eq("id", documentId)
+        .maybeSingle();
+
+      if (docError) {
+        throw new Error(`Failed to fetch document: ${docError.message}`);
+      }
+
+      if (!doc) {
+        throw new NotFoundError("Document not found");
+      }
+
+      const { data: versions, error: versionsError } = await supabase
+        .from("documents")
+        .select("*")
+        .eq("version_group_id", doc.version_group_id)
+        .order("version_number", { ascending: false });
+
+      if (versionsError) {
+        throw new Error(
+          `Failed to fetch document versions: ${versionsError.message}`,
+        );
+      }
+
+      res.json({ versions: versions ?? [] });
     } catch (err) {
       next(err);
     }
@@ -78,19 +125,26 @@ export function createDocumentsRouter(deps: DocumentsRouterDeps): Router {
 
       const customTitle =
         typeof req.body?.title === "string" ? req.body.title : undefined;
+      const replaceDocumentId =
+        typeof req.body?.replaceDocumentId === "string" &&
+        req.body.replaceDocumentId.trim().length > 0
+          ? uuidSchema.parse(req.body.replaceDocumentId.trim())
+          : undefined;
 
       const { supabase, user } = req.auth!;
-      const ai = deps.getAiProvider();
+      if (!deps.indexingEnabled) {
+        throw new ServiceUnavailableError("Document indexing is unavailable. Configure SUPABASE_SECRET_KEY on the API server.");
+      }
 
-      const document = await ingestDocument({
+      const { document, supersededDocumentId } = await ingestDocument({
         supabase,
-        ai,
         userId: user.id,
         file: req.file,
         title: customTitle,
+        replaceDocumentId,
       });
 
-      res.status(201).json({ document });
+      res.status(202).json({ document, supersededDocumentId });
     } catch (err) {
       next(err);
     }

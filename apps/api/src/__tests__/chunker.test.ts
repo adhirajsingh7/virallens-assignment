@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   chunkDocumentSegments,
+  splitMarkdownTable,
   splitTextIntoChunks,
 } from "../services/chunker.js";
 
@@ -47,5 +48,34 @@ describe("chunker", () => {
         metadata: { pageNumber: 2, charCount: 22 },
       },
     ]);
+  });
+
+  it("keeps markdown tables intact and repeats headers when splitting large tables", () => {
+    const table = [
+      "| Item | Price | Notes |",
+      "| --- | --- | --- |",
+      "| Widget A | $10 | Standard part |",
+      "| Widget B | $20 | Heavy duty part |",
+      "| Widget C | $30 | Outdoor rated part |",
+      "| Widget D | $40 | Industrial grade part |",
+    ].join("\n");
+
+    const tableChunks = splitMarkdownTable(table, 130);
+    expect(tableChunks.length).toBeGreaterThanOrEqual(2);
+    for (const chunk of tableChunks) {
+      expect(chunk.startsWith("| Item | Price | Notes |\n| --- | --- | --- |")).toBe(
+        true,
+      );
+    }
+
+    const docChunks = chunkDocumentSegments(
+      [{ text: `Intro paragraph.\n\n${table}`, pageNumber: 3 }],
+      { chunkSize: 100, chunkOverlap: 10, maxTableChunkSize: 500 },
+    );
+
+    expect(docChunks[0]!.metadata.hasTable).toBeUndefined();
+    expect(docChunks[1]!.metadata.hasTable).toBe(true);
+    expect(docChunks[1]!.metadata.pageNumber).toBe(3);
+    expect(docChunks[1]!.content).toContain("| Widget D | $40 | Industrial grade part |");
   });
 });
