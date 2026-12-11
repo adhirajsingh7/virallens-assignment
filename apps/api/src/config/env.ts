@@ -12,7 +12,7 @@ const envSchema = z.object({
   AI_PROVIDER: z.enum(["gemini", "openai"]).default("gemini"),
   GEMINI_API_KEY: z.string().optional().default(""),
   GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
-  GEMINI_CHAT_MODEL: z.string().default("gemini-2.5-flash"),
+  GEMINI_CHAT_MODEL: z.string().default("gemini-3.5-flash-lite"),
   OPENAI_API_KEY: z.string().optional().default(""),
   OPENAI_EMBEDDING_MODEL: z.string().default("text-embedding-3-small"),
   OPENAI_CHAT_MODEL: z.string().default("gpt-4o-mini"),
