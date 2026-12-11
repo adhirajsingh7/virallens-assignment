@@ -34,6 +34,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { CitationPills } from "./CitationPills";
 import { DocumentSidebar } from "./DocumentSidebar";
+import { MarkdownMessage } from "./MarkdownMessage";
 
 interface ChatWorkspaceProps {
   userEmail: string;
@@ -446,7 +447,7 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
 
           <span className="hidden items-center gap-1.5 rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 sm:inline-flex">
             <FileSearch className="h-3.5 w-3.5" />
-            Hybrid RAG · Gemini 2.5 Flash
+            Hybrid RAG · Gemini 3.5 Flash Lite
           </span>
         </header>
 
@@ -502,13 +503,24 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
                         : "border border-slate-200 bg-white text-slate-800 shadow-xs"
                     }`}
                   >
-                    <div className="whitespace-pre-wrap">
-                      {message.content ||
-                        (message.streaming ? "Searching documents..." : "")}
-                      {message.streaming && message.content && (
-                        <span className="ml-1 inline-block h-4 w-1.5 animate-pulse rounded-xs bg-indigo-500 align-middle" />
-                      )}
-                    </div>
+                    {message.role === "assistant" ? (
+                      <div>
+                        {message.content ? (
+                          <MarkdownMessage content={message.content} />
+                        ) : (
+                          <span className="text-slate-500">
+                            {message.streaming ? "Searching documents..." : ""}
+                          </span>
+                        )}
+                        {message.streaming && message.content && (
+                          <span className="mt-1 inline-block h-4 w-1.5 animate-pulse rounded-xs bg-indigo-500 align-middle" />
+                        )}
+                      </div>
+                    ) : (
+                      <div className="whitespace-pre-wrap">
+                        {message.content}
+                      </div>
+                    )}
 
                     {message.role === "assistant" && (
                       <CitationPills citations={message.citations} />
