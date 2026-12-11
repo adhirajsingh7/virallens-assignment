@@ -9,13 +9,13 @@ interface MarkdownMessageProps {
 
 export function MarkdownMessage({ content }: MarkdownMessageProps) {
   return (
-    <div className="space-y-2 text-sm leading-relaxed text-slate-800 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+    <div className="space-y-2 text-sm leading-relaxed text-zinc-200 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
           p: ({ children }) => <p className="leading-relaxed">{children}</p>,
           strong: ({ children }) => (
-            <strong className="font-semibold text-slate-950">{children}</strong>
+            <strong className="font-semibold text-white">{children}</strong>
           ),
           em: ({ children }) => <em className="italic">{children}</em>,
           ul: ({ children }) => (
@@ -26,22 +26,22 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
           ),
           li: ({ children }) => <li className="leading-relaxed">{children}</li>,
           h1: ({ children }) => (
-            <h1 className="mt-3 text-base font-semibold text-slate-950">
+            <h1 className="mt-3 text-base font-semibold text-white">
               {children}
             </h1>
           ),
           h2: ({ children }) => (
-            <h2 className="mt-3 text-sm font-semibold text-slate-950">
+            <h2 className="mt-3 text-sm font-semibold text-white">
               {children}
             </h2>
           ),
           h3: ({ children }) => (
-            <h3 className="mt-2 text-sm font-semibold text-slate-900">
+            <h3 className="mt-2 text-sm font-semibold text-zinc-100">
               {children}
             </h3>
           ),
           blockquote: ({ children }) => (
-            <blockquote className="border-l-2 border-indigo-300 pl-3 text-slate-600 italic">
+            <blockquote className="border-l-2 border-indigo-500/60 pl-3 text-zinc-400 italic">
               {children}
             </blockquote>
           ),
@@ -50,7 +50,7 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
             if (isBlock) {
               return (
                 <code
-                  className="block overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100"
+                  className="block overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-100"
                   {...props}
                 >
                   {children}
@@ -59,7 +59,7 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
             }
             return (
               <code
-                className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-900"
+                className="rounded border border-zinc-700/60 bg-zinc-800/90 px-1.5 py-0.5 font-mono text-xs text-indigo-200"
                 {...props}
               >
                 {children}
@@ -72,7 +72,7 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
               href={href}
               target="_blank"
               rel="noreferrer"
-              className="font-medium text-indigo-600 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-700"
+              className="font-medium text-indigo-400 underline decoration-indigo-500/40 underline-offset-2 hover:text-indigo-300"
             >
               {children}
             </a>
@@ -85,12 +85,12 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
             </div>
           ),
           th: ({ children }) => (
-            <th className="border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left font-semibold text-slate-900">
+            <th className="border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-left font-semibold text-zinc-100">
               {children}
             </th>
           ),
           td: ({ children }) => (
-            <td className="border border-slate-200 px-2.5 py-1.5 text-slate-700">
+            <td className="border border-zinc-800 px-2.5 py-1.5 text-zinc-300">
               {children}
             </td>
           ),

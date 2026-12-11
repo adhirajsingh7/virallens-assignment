@@ -85,17 +85,14 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
     return data.session.access_token;
   }, [supabase]);
 
-  const loadWorkspaceData = useCallback(
-    async (token: string) => {
-      const [docs, convs] = await Promise.all([
-        fetchDocuments(token),
-        fetchConversations(token),
-      ]);
-      setDocuments(docs);
-      setConversations(convs);
-    },
-    [],
-  );
+  const loadWorkspaceData = useCallback(async (token: string) => {
+    const [docs, convs] = await Promise.all([
+      fetchDocuments(token),
+      fetchConversations(token),
+    ]);
+    setDocuments(docs);
+    setConversations(convs);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -368,7 +365,7 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
         : "Upload a document to begin";
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50">
+    <div className="flex h-screen overflow-hidden bg-zinc-950 text-zinc-100">
       {/* Desktop Sidebar */}
       <div className="hidden w-80 shrink-0 lg:block">
         <DocumentSidebar
@@ -393,14 +390,14 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
       {mobileSidebarOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/40"
+            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
             onClick={() => setMobileSidebarOpen(false)}
           />
-          <div className="relative z-10 flex h-full w-80 max-w-[85vw] flex-col bg-white shadow-xl">
+          <div className="relative z-10 flex h-full w-80 max-w-[85vw] flex-col bg-zinc-950 shadow-2xl">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(false)}
-              className="absolute top-3 right-3 z-20 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+              className="absolute top-3 right-3 z-20 rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
               aria-label="Close sidebar"
             >
               <X className="h-4 w-4" />
@@ -426,26 +423,26 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
       )}
 
       {/* Main Chat Panel */}
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3 min-w-0">
+      <main className="relative flex min-w-0 flex-1 flex-col bg-zinc-950">
+        <header className="flex items-center justify-between border-b border-zinc-800/80 bg-zinc-950/80 px-4 py-3 backdrop-blur-md sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
-              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 lg:hidden"
+              className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 lg:hidden"
               aria-label="Open documents and chats"
             >
               <Menu className="h-5 w-5" />
             </button>
             <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold text-slate-900">
+              <h1 className="truncate text-sm font-semibold text-white">
                 {activeConversation?.title ?? "New Document Chat"}
               </h1>
-              <p className="truncate text-xs text-slate-500">{scopeLabel}</p>
+              <p className="truncate text-xs text-zinc-400">{scopeLabel}</p>
             </div>
           </div>
 
-          <span className="hidden items-center gap-1.5 rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 sm:inline-flex">
+          <span className="hidden items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-300 sm:inline-flex">
             <FileSearch className="h-3.5 w-3.5" />
             Hybrid RAG · Gemini 3.5 Flash Lite
           </span>
@@ -455,32 +452,32 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
         <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
           <div className="mx-auto max-w-3xl space-y-5">
             {initializing ? (
-              <div className="flex items-center justify-center py-20 text-sm text-slate-500">
-                <Loader2 className="mr-2 h-4 w-4 animate-spin text-indigo-600" />
+              <div className="flex items-center justify-center py-20 text-sm text-zinc-400">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin text-indigo-400" />
                 Loading your workspace...
               </div>
             ) : messages.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xs">
-                <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+              <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-8 text-center shadow-lg shadow-black/20">
+                <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
                   <Sparkles className="h-6 w-6" />
                 </div>
-                <h2 className="text-lg font-semibold text-slate-900">
+                <h2 className="text-lg font-semibold text-white">
                   Ask questions about your documents
                 </h2>
-                <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-500">
+                <p className="mx-auto mt-1.5 max-w-md text-sm text-zinc-400">
                   {readyDocumentCount > 0
                     ? "Your documents are indexed and ready. Ask anything below and click citations to inspect the exact source passages."
                     : "Upload a PDF, TXT, or DOCX file in the sidebar first, then ask questions grounded in your uploaded content."}
                 </p>
 
                 {readyDocumentCount > 0 && (
-                  <div className="mt-6 grid gap-2 sm:grid-cols-3">
+                  <div className="mt-6 grid gap-2.5 sm:grid-cols-3">
                     {STARTER_PROMPTS.map((prompt) => (
                       <button
                         key={prompt}
                         type="button"
                         onClick={() => void sendMessage(prompt)}
-                        className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-left text-xs leading-relaxed text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/50"
+                        className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 text-left text-xs leading-relaxed text-zinc-300 transition hover:border-indigo-500/50 hover:bg-indigo-500/10 hover:text-white"
                       >
                         {prompt}
                       </button>
@@ -499,8 +496,8 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
                   <div
                     className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[80%] ${
                       message.role === "user"
-                        ? "bg-indigo-600 text-white shadow-xs"
-                        : "border border-slate-200 bg-white text-slate-800 shadow-xs"
+                        ? "bg-indigo-600 text-white shadow-md shadow-indigo-950/50"
+                        : "border border-zinc-800/90 bg-zinc-900/80 text-zinc-100 shadow-sm"
                     }`}
                   >
                     {message.role === "assistant" ? (
@@ -508,12 +505,12 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
                         {message.content ? (
                           <MarkdownMessage content={message.content} />
                         ) : (
-                          <span className="text-slate-500">
+                          <span className="text-zinc-400">
                             {message.streaming ? "Searching documents..." : ""}
                           </span>
                         )}
                         {message.streaming && message.content && (
-                          <span className="mt-1 inline-block h-4 w-1.5 animate-pulse rounded-xs bg-indigo-500 align-middle" />
+                          <span className="mt-1 inline-block h-4 w-1.5 animate-pulse rounded-xs bg-indigo-400 align-middle" />
                         )}
                       </div>
                     ) : (
@@ -531,7 +528,7 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
             )}
 
             {chatError && (
-              <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              <div className="flex items-start gap-2.5 rounded-xl border border-red-500/30 bg-red-950/50 px-4 py-3 text-sm text-red-300">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{chatError}</span>
               </div>
@@ -542,10 +539,10 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
         </div>
 
         {/* Composer */}
-        <div className="border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
+        <div className="border-t border-zinc-800/80 bg-zinc-950/90 px-4 py-3 backdrop-blur-md sm:px-6">
           <form
             onSubmit={handleFormSubmit}
-            className="mx-auto flex max-w-3xl items-end gap-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-2 focus-within:border-indigo-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-500/15"
+            className="mx-auto flex max-w-3xl items-end gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-2 transition focus-within:border-indigo-500/70 focus-within:ring-2 focus-within:ring-indigo-500/20"
           >
             <textarea
               rows={1}
@@ -557,14 +554,14 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
                   ? "Ask a question about your documents..."
                   : "Upload a document in the sidebar, or ask a question..."
               }
-              className="max-h-40 min-h-[40px] flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-slate-900 outline-none placeholder:text-slate-400"
+              className="max-h-40 min-h-[40px] flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-500"
             />
 
             <button
               type="submit"
               disabled={!input.trim() || streaming}
               aria-label="Send message"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500 text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
             >
               {streaming ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

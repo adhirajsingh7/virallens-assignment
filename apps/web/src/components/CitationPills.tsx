@@ -18,8 +18,8 @@ export function CitationPills({ citations }: CitationPillsProps) {
   const activeCitation = citations.find((c) => c.index === activeIndex);
 
   return (
-    <div className="mt-3 border-t border-slate-100 pt-2.5">
-      <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-slate-500 uppercase">
+    <div className="mt-3 border-t border-zinc-800/80 pt-2.5">
+      <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-zinc-400 uppercase">
         <BookOpen className="h-3.5 w-3.5" />
         <span>Sources ({citations.length})</span>
       </div>
@@ -36,23 +36,23 @@ export function CitationPills({ citations }: CitationPillsProps) {
               }
               className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs transition ${
                 isOpen
-                  ? "border-indigo-300 bg-indigo-50 text-indigo-800"
-                  : "border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-slate-100"
+                  ? "border-indigo-500/50 bg-indigo-500/15 text-indigo-200"
+                  : "border-zinc-800 bg-zinc-950/80 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800"
               }`}
             >
-              <span className="font-semibold text-indigo-600">
+              <span className="font-semibold text-indigo-400">
                 [{citation.index}]
               </span>
               <span className="max-w-[160px] truncate font-medium">
                 {citation.documentTitle}
               </span>
               {citation.pageNumber ? (
-                <span className="text-slate-400">p.{citation.pageNumber}</span>
+                <span className="text-zinc-500">p.{citation.pageNumber}</span>
               ) : null}
               {isOpen ? (
-                <ChevronUp className="h-3 w-3 text-indigo-500" />
+                <ChevronUp className="h-3 w-3 text-indigo-400" />
               ) : (
-                <ChevronDown className="h-3 w-3 text-slate-400" />
+                <ChevronDown className="h-3 w-3 text-zinc-500" />
               )}
             </button>
           );
@@ -60,19 +60,19 @@ export function CitationPills({ citations }: CitationPillsProps) {
       </div>
 
       {activeCitation && (
-        <div className="mt-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 text-xs text-slate-700">
-          <div className="mb-1 flex items-center justify-between gap-2 font-medium text-slate-900">
+        <div className="mt-2 rounded-xl border border-indigo-500/30 bg-zinc-950/90 p-3 text-xs text-zinc-300">
+          <div className="mb-1 flex items-center justify-between gap-2 font-medium text-zinc-100">
             <span>
               [{activeCitation.index}] {activeCitation.documentTitle}
               {activeCitation.pageNumber
                 ? ` · Page ${activeCitation.pageNumber}`
                 : ""}
             </span>
-            <span className="rounded-full bg-white px-2 py-0.5 text-[11px] text-slate-500">
+            <span className="rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-indigo-300">
               {Math.round(activeCitation.similarity * 100)}% match
             </span>
           </div>
-          <p className="leading-relaxed whitespace-pre-wrap text-slate-600">
+          <p className="leading-relaxed whitespace-pre-wrap text-zinc-400">
             {activeCitation.snippet}
           </p>
         </div>

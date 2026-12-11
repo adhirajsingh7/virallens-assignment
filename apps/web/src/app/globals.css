@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 body {
@@ -13,11 +13,11 @@ body {
     BlinkMacSystemFont,
     "Segoe UI",
     sans-serif;
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: #09090b;
+  color: #f4f4f5;
 }
 
-/* Subtle custom scrollbars for chat and sidebar lists */
+/* Subtle dark scrollbars for chat and sidebar lists */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -28,10 +28,10 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #27272a;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #3f3f46;
 }

@@ -18,35 +18,38 @@ export default async function HomePage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-white via-slate-50 to-indigo-50/50">
-      <header className="mx-auto flex max-w-5xl items-center justify-between px-6 py-5">
+    <div className="relative min-h-screen overflow-hidden bg-zinc-950 text-zinc-100">
+      {/* Subtle ambient glow */}
+      <div className="pointer-events-none absolute inset-x-0 -top-40 h-96 bg-[radial-gradient(ellipse_at_top,rgba(99,102,241,0.18),transparent_70%)]" />
+
+      <header className="relative mx-auto flex max-w-5xl items-center justify-between px-6 py-5">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500 text-white shadow-sm shadow-indigo-500/30">
             <FileText className="h-5 w-5" />
           </div>
-          <span className="text-lg font-semibold tracking-tight text-slate-900">
+          <span className="text-lg font-semibold tracking-tight text-white">
             Ask My Docs
           </span>
         </div>
 
         <Link
           href="/login"
-          className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+          className="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-sm font-medium text-zinc-100 transition hover:border-zinc-700 hover:bg-zinc-800"
         >
           Sign in
         </Link>
       </header>
 
-      <main className="mx-auto max-w-5xl px-6 pt-16 pb-24 text-center">
-        <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-3.5 py-1 text-xs font-medium text-indigo-700">
-          Retrieval-Augmented Generation · Powered by pgvector & OpenAI
+      <main className="relative mx-auto max-w-5xl px-6 pt-16 pb-24 text-center">
+        <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-1 text-xs font-medium text-indigo-300">
+          Retrieval-Augmented Generation · pgvector & Gemini
         </div>
 
-        <h1 className="mx-auto mt-6 max-w-3xl text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">
+        <h1 className="mx-auto mt-6 max-w-3xl text-4xl font-bold tracking-tight text-white sm:text-5xl">
           Upload your documents and get cited answers in seconds.
         </h1>
 
-        <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg">
+        <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-zinc-400 sm:text-lg">
           Create an account, upload PDF, TXT, or Word documents into your
           private workspace, and chat with hybrid semantic + keyword search and
           verifiable page citations.
@@ -55,7 +58,7 @@ export default async function HomePage() {
         <div className="mt-8 flex items-center justify-center gap-3">
           <Link
             href="/login"
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-indigo-400"
           >
             Get started
             <ArrowRight className="h-4 w-4" />
@@ -63,34 +66,40 @@ export default async function HomePage() {
         </div>
 
         <div className="mt-20 grid gap-5 text-left sm:grid-cols-3">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-            <Lock className="h-5 w-5 text-indigo-600" />
-            <h2 className="mt-3 text-sm font-semibold text-slate-900">
+          <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-6 backdrop-blur-sm">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-400">
+              <Lock className="h-5 w-5" />
+            </div>
+            <h2 className="mt-4 text-sm font-semibold text-white">
               Private by default
             </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
+            <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">
               Every uploaded file, chunk embedding, and conversation is isolated
               per user with Supabase Auth and Row Level Security.
             </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-            <Search className="h-5 w-5 text-indigo-600" />
-            <h2 className="mt-3 text-sm font-semibold text-slate-900">
+          <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-6 backdrop-blur-sm">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-400">
+              <Search className="h-5 w-5" />
+            </div>
+            <h2 className="mt-4 text-sm font-semibold text-white">
               Hybrid vector search
             </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
-              Combines OpenAI embeddings in pgvector with Postgres full-text
+            <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">
+              Combines dense embeddings in pgvector with Postgres full-text
               ranking so both exact terms and concepts match accurately.
             </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-            <BookOpenCheck className="h-5 w-5 text-indigo-600" />
-            <h2 className="mt-3 text-sm font-semibold text-slate-900">
+          <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-6 backdrop-blur-sm">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-400">
+              <BookOpenCheck className="h-5 w-5" />
+            </div>
+            <h2 className="mt-4 text-sm font-semibold text-white">
               Grounded citations
             </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
+            <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">
               Streaming answers include numbered source pills so you can inspect
               the exact document, page number, and excerpt behind every claim.
             </p>
