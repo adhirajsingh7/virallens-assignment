@@ -31,8 +31,10 @@ import {
   type DocumentRow,
   type MessageRow,
 } from "@/lib/api";
+import { notifyIndexingResults } from "@/lib/indexingToasts";
 import { createClient } from "@/lib/supabase/client";
 import { CitationPills } from "./CitationPills";
+import { DeleteDocumentDialog } from "./DeleteDocumentDialog";
 import { DocumentSidebar } from "./DocumentSidebar";
 import { MarkdownMessage } from "./MarkdownMessage";
 
@@ -73,9 +75,10 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
 
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [uploadToast, setUploadToast] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [streaming, setStreaming] = useState(false);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const deleteTarget = documents.find((doc) => doc.id === deleteTargetId);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const getFreshToken = useCallback(async (): Promise<string> => {
@@ -151,18 +154,9 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
         const latest = await fetchDocuments(token);
         if (!active || mutation !== documentMutation.current) return;
 
-        const latestReadyByGroup = new Map(latest
-          .filter((doc) => doc.is_latest && doc.status === "ready")
-          .map((doc) => [doc.version_group_id, doc.id]));
-        const replacements = new Map(documents
-          .map((doc) => [doc.id, latestReadyByGroup.get(doc.version_group_id)]));
         const visibleIds = new Set(latest.map((doc) => doc.id));
-        if (activeDocuments.some((doc) => !visibleIds.has(doc.id))) {
-          setUploadToast(true);
-        }
-        setSelectedDocumentIds((selected) => [...new Set(selected
-          .map((id) => replacements.get(id) ?? id)
-          .filter((id) => visibleIds.has(id)))]);
+        notifyIndexingResults(activeDocuments, latest);
+        setSelectedDocumentIds((selected) => selected.filter((id) => visibleIds.has(id)));
         setDocuments(latest);
       } catch {
         // Keep the last known progress through temporary network errors.
@@ -182,7 +176,7 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
     setUploading(true);
     try {
       const token = accessToken ?? (await getFreshToken());
-      const { document: uploaded, supersededDocumentId } = await uploadDocument(
+      const { document: uploaded } = await uploadDocument(
         token,
         file,
         replaceDocumentId ? { replaceDocumentId } : undefined,
@@ -190,13 +184,8 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
       documentMutation.current++;
       setDocuments((prev) => [
         uploaded,
-        ...prev.filter((d) => d.id !== supersededDocumentId && d.id !== uploaded.id),
+        ...prev.filter((d) => d.id !== uploaded.id),
       ]);
-      if (supersededDocumentId) {
-        setSelectedDocumentIds((prev) =>
-          prev.map((id) => (id === supersededDocumentId ? uploaded.id : id)),
-        );
-      }
     } catch (err) {
       setUploadError(
         err instanceof Error ? err.message : "Failed to upload document",
@@ -216,23 +205,12 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
 
   async function handleDeleteDocument(documentId: string) {
     setUploadError(null);
-    try {
-      const token = accessToken ?? (await getFreshToken());
-      await deleteDocument(token, documentId);
-      documentMutation.current++;
-      const deleted = documents.find((doc) => doc.id === documentId);
-      const deletesGroup = deleted?.is_latest || deleted?.status === "ready";
-      const deletedIds = new Set(documents.filter((doc) => doc.id === documentId ||
-        (deletesGroup && doc.version_group_id === deleted?.version_group_id))
-        .map((doc) => doc.id));
-      setDocuments((prev) => prev.filter((doc) => doc.id !== documentId &&
-        !(deletesGroup && doc.version_group_id === deleted?.version_group_id)));
-      setSelectedDocumentIds((prev) => prev.filter((id) => !deletedIds.has(id)));
-    } catch (err) {
-      setUploadError(
-        err instanceof Error ? err.message : "Failed to delete document",
-      );
-    }
+    const token = accessToken ?? (await getFreshToken());
+    await deleteDocument(token, documentId);
+    documentMutation.current++;
+    setDocuments((prev) => prev.filter((doc) => doc.id !== documentId));
+    setSelectedDocumentIds((prev) => prev.filter((id) => id !== documentId));
+    setDeleteTargetId(null);
   }
 
   async function handleSelectConversation(conversationId: string) {
@@ -414,7 +392,7 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
   }
 
   const readyDocumentCount = documents.filter(
-    (doc) => doc.status === "ready",
+    (doc) => doc.version_number > 0,
   ).length;
 
   const activeConversation = conversations.find(
@@ -430,24 +408,12 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
 
   return (
     <div className="flex h-screen overflow-hidden bg-zinc-950 text-zinc-100">
-      {uploadToast && (
-        <div className="fixed right-4 bottom-4 left-4 z-[60] flex items-start gap-3 rounded-xl border border-amber-500/30 bg-zinc-900 p-4 shadow-xl sm:left-auto sm:w-96">
-          <AlertCircle aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
-          <div role="alert" className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-zinc-100">Daily embedding quota reached</p>
-            <p className="mt-1 text-sm text-zinc-300">
-              This project has reached its daily Gemini embedding quota. Please try uploading again after the quota resets.
-            </p>
-          </div>
-          <button
-            type="button"
-            aria-label="Dismiss upload notification"
-            onClick={() => setUploadToast(false)}
-            className="shrink-0 rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white focus-visible:outline-2 focus-visible:outline-indigo-400"
-          >
-            <X aria-hidden="true" className="h-4 w-4" />
-          </button>
-        </div>
+      {deleteTarget && (
+        <DeleteDocumentDialog
+          document={deleteTarget}
+          onCancel={() => setDeleteTargetId(null)}
+          onConfirm={handleDeleteDocument}
+        />
       )}
       {/* Desktop Sidebar */}
       <div className="hidden w-80 shrink-0 lg:block">
@@ -462,7 +428,7 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
           onUploadFile={handleUploadFile}
           onToggleDocument={handleToggleDocument}
           onClearDocumentFilter={() => setSelectedDocumentIds([])}
-          onDeleteDocument={handleDeleteDocument}
+          onRequestDelete={setDeleteTargetId}
           onNewChat={handleNewChat}
           onSelectConversation={handleSelectConversation}
           onDeleteConversation={handleDeleteConversation}
@@ -496,7 +462,7 @@ export function ChatWorkspace({ userEmail }: ChatWorkspaceProps) {
               onUploadFile={handleUploadFile}
               onToggleDocument={handleToggleDocument}
               onClearDocumentFilter={() => setSelectedDocumentIds([])}
-              onDeleteDocument={handleDeleteDocument}
+              onRequestDelete={setDeleteTargetId}
               onNewChat={handleNewChat}
               onSelectConversation={handleSelectConversation}
               onDeleteConversation={handleDeleteConversation}

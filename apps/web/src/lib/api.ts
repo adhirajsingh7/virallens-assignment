@@ -97,7 +97,6 @@ export async function fetchDocuments(token: string): Promise<DocumentRow[]> {
 
 export interface UploadDocumentResult {
   document: DocumentRow;
-  supersededDocumentId: string | null;
 }
 
 export async function uploadDocument(
@@ -114,28 +113,10 @@ export async function uploadDocument(
     formData.append("replaceDocumentId", options.replaceDocumentId);
   }
 
-  const data = await apiRequest<{
-    document: DocumentRow;
-    supersededDocumentId?: string | null;
-  }>("/api/documents/upload", token, {
+  return apiRequest<UploadDocumentResult>("/api/documents/upload", token, {
     method: "POST",
     body: formData,
   });
-  return {
-    document: data.document,
-    supersededDocumentId: data.supersededDocumentId ?? null,
-  };
-}
-
-export async function fetchDocumentVersions(
-  token: string,
-  documentId: string,
-): Promise<DocumentRow[]> {
-  const data = await apiRequest<{ versions: DocumentRow[] }>(
-    `/api/documents/${documentId}/versions`,
-    token,
-  );
-  return data.versions;
 }
 
 export async function deleteDocument(

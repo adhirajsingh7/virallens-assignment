@@ -27,64 +27,14 @@ export function createDocumentsRouter(deps: DocumentsRouterDeps): Router {
   router.get("/", async (req, res, next) => {
     try {
       const { supabase } = req.auth!;
-      const includeHistory = req.query.includeHistory === "true";
-
-      let query = supabase
-        .from("documents")
-        .select("*");
-
-      if (!includeHistory) {
-        query = query.or(
-          "is_latest.eq.true,and(indexing_total_chunks.not.is.null,status.in.(pending,processing,failed))",
-        );
-      }
-
-      const { data, error } = await query.order("created_at", {
-        ascending: false,
-      });
+      const { data, error } = await supabase.from("documents").select("*")
+        .order("created_at", { ascending: false });
 
       if (error) {
         throw new Error(`Failed to fetch documents: ${error.message}`);
       }
 
       res.json({ documents: data ?? [] });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.get("/:id/versions", async (req, res, next) => {
-    try {
-      const documentId = uuidSchema.parse(req.params.id);
-      const { supabase } = req.auth!;
-
-      const { data: doc, error: docError } = await supabase
-        .from("documents")
-        .select("version_group_id")
-        .eq("id", documentId)
-        .maybeSingle();
-
-      if (docError) {
-        throw new Error(`Failed to fetch document: ${docError.message}`);
-      }
-
-      if (!doc) {
-        throw new NotFoundError("Document not found");
-      }
-
-      const { data: versions, error: versionsError } = await supabase
-        .from("documents")
-        .select("*")
-        .eq("version_group_id", doc.version_group_id)
-        .order("version_number", { ascending: false });
-
-      if (versionsError) {
-        throw new Error(
-          `Failed to fetch document versions: ${versionsError.message}`,
-        );
-      }
-
-      res.json({ versions: versions ?? [] });
     } catch (err) {
       next(err);
     }
@@ -136,7 +86,7 @@ export function createDocumentsRouter(deps: DocumentsRouterDeps): Router {
         throw new ServiceUnavailableError("Document indexing is unavailable. Configure SUPABASE_SECRET_KEY on the API server.");
       }
 
-      const { document, supersededDocumentId } = await ingestDocument({
+      const { document } = await ingestDocument({
         supabase,
         userId: user.id,
         file: req.file,
@@ -144,7 +94,7 @@ export function createDocumentsRouter(deps: DocumentsRouterDeps): Router {
         replaceDocumentId,
       });
 
-      res.status(202).json({ document, supersededDocumentId });
+      res.status(202).json({ document });
     } catch (err) {
       next(err);
     }

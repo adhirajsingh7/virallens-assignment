@@ -14,8 +14,10 @@ const snapshotHash = createHash("sha256").update(JSON.stringify([
   "gemini", "test-embedding", chunks,
 ])).digest("hex");
 
-function createQueue(discardRequested = false) {
-  const rpc = vi.fn(async (name: string, _args: unknown) => {
+const oldPath = `${userId}/${documentId}/old`;
+
+function createQueue(discardRequested = false, obsoletePath = "") {
+  const rpc = vi.fn(async (name: string, args: { p_start: number; p_chunks: unknown[] }) => {
     if (name === "claim_document_indexing") {
       return {
         data: [{
@@ -23,31 +25,23 @@ function createQueue(discardRequested = false) {
           user_id: userId,
           snapshot_hash: snapshotHash,
           discard_requested: discardRequested,
+          file_path: `${userId}/${documentId}/example.txt`,
+          file_name: "example.txt",
+          mime_type: "text/plain",
+          chunk_count: 1,
         }],
         error: null,
       };
     }
-    return { data: true, error: null };
+    if (name === "checkpoint_document_indexing") {
+      const final = args.p_start + args.p_chunks.length === chunks.length;
+      return { data: final ? obsoletePath : "", error: null };
+    }
+    return { data: false, error: null };
   });
   const remove = vi.fn(async (_paths: string[]) => ({ error: null }));
   const supabase = {
     rpc,
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => ({
-            data: {
-              user_id: userId,
-              file_path: `${userId}/${documentId}/example.txt`,
-              file_name: "example.txt",
-              mime_type: "text/plain",
-              chunk_count: 1,
-            },
-            error: null,
-          }),
-        }),
-      }),
-    }),
     storage: {
       from: () => ({
         download: async () => ({ data: new Blob([contents]), error: null }),
@@ -91,14 +85,36 @@ describe("background document indexing", () => {
     }));
   });
 
+  it("removes older versions and their owned files after the final checkpoint", async () => {
+    const { supabase, rpc, remove } = createQueue(false, oldPath);
+    await indexNextDocument(supabase, createProvider);
+    expect(remove.mock.invocationCallOrder[0]).toBeGreaterThan(rpc.mock.invocationCallOrder.at(-1)!);
+    expect(remove).toHaveBeenCalledExactlyOnceWith([oldPath]);
+  });
+
+  it("never removes a path outside the claimed document", async () => {
+    const { supabase, remove } = createQueue(false, "other-user/document/file");
+    await indexNextDocument(supabase, createProvider);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("keeps the replacement ready if storage cleanup fails", async () => {
+    const { supabase, rpc, remove } = createQueue(false, oldPath);
+    remove.mockRejectedValueOnce(new Error("Storage unavailable"));
+    await indexNextDocument(supabase, createProvider);
+    expect(remove).toHaveBeenCalledOnce();
+    expect(rpc.mock.calls.some(([name]) => name === "update_indexing_job")).toBe(false);
+  });
+
   it("defers a rate-limited job without resubmitting the saved chunks", async () => {
-    const { supabase, rpc } = createQueue();
+    const { supabase, rpc, remove } = createQueue(false, oldPath);
     const provider = createProvider();
     provider.embedTexts.mockRejectedValueOnce(new AppError(429, "EMBEDDING_RATE_LIMITED", "Try later."));
 
     expect(await indexNextDocument(supabase, () => provider)).toBe(true);
-    expect(rpc).toHaveBeenCalledWith("defer_document_indexing", expect.objectContaining({
-      p_id: documentId, p_retry: true,
+    expect(remove).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith("update_indexing_job", expect.objectContaining({
+      p_id: documentId, p_action: "retry",
     }));
     expect(rpc.mock.calls.filter(([name]) => name === "checkpoint_document_indexing")).toHaveLength(1);
   });
@@ -114,10 +130,9 @@ describe("background document indexing", () => {
     ));
 
     expect(await indexNextDocument(supabase, () => provider)).toBe(true);
-    expect(rpc).toHaveBeenCalledWith("discard_document_indexing", expect.objectContaining({
-      p_id: documentId, p_file_removed: false,
+    expect(rpc).toHaveBeenCalledWith("update_indexing_job", expect.objectContaining({
+      p_id: documentId, p_action: "discard",
     }));
-    expect(rpc.mock.calls.some(([name]) => name === "defer_document_indexing")).toBe(false);
   });
 
   it("removes the rejected file and finishes cleanup without requesting embeddings", async () => {
@@ -126,8 +141,8 @@ describe("background document indexing", () => {
 
     expect(await indexNextDocument(supabase, () => provider)).toBe(true);
     expect(remove).toHaveBeenCalledWith([`${userId}/${documentId}/example.txt`]);
-    expect(rpc).toHaveBeenCalledWith("discard_document_indexing", expect.objectContaining({
-      p_id: documentId, p_file_removed: true,
+    expect(rpc).toHaveBeenCalledWith("update_indexing_job", expect.objectContaining({
+      p_id: documentId, p_action: "removed",
     }));
     expect(provider.embedTexts).not.toHaveBeenCalled();
   });

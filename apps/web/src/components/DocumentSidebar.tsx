@@ -28,7 +28,7 @@ interface DocumentSidebarProps {
   onUploadFile: (file: File, replaceDocumentId?: string) => Promise<void>;
   onToggleDocument: (documentId: string) => void;
   onClearDocumentFilter: () => void;
-  onDeleteDocument: (documentId: string) => Promise<void>;
+  onRequestDelete: (documentId: string) => void;
   onNewChat: () => void;
   onSelectConversation: (conversationId: string) => void;
   onDeleteConversation: (conversationId: string) => Promise<void>;
@@ -51,7 +51,7 @@ export function DocumentSidebar({
   onUploadFile,
   onToggleDocument,
   onClearDocumentFilter,
-  onDeleteDocument,
+  onRequestDelete,
   onNewChat,
   onSelectConversation,
   onDeleteConversation,
@@ -194,7 +194,7 @@ export function DocumentSidebar({
             ) : (
               documents.map((doc) => {
                 const isSelected = selectedDocumentIds.includes(doc.id);
-                const isReady = doc.status === "ready";
+                const isReady = doc.version_number > 0;
                 return (
                   <div
                     key={doc.id}
@@ -258,12 +258,12 @@ export function DocumentSidebar({
                         <span>·</span>
                         <span>{formatBytes(doc.size_bytes)}</span>
                       </div>
-                      {doc.status === "failed" && doc.error_message && (
-                        <p className="mt-1 text-[11px] text-red-300">{doc.error_message}</p>
+                      {doc.error_message && (
+                        <p className="mt-1 text-[11px] text-red-300">{isReady && "Replacement failed. "}{doc.error_message}</p>
                       )}
                     </div>
 
-                    {isReady && (
+                    {doc.status === "ready" && (
                       <button
                         type="button"
                         disabled={uploading}
@@ -271,7 +271,7 @@ export function DocumentSidebar({
                           setReplaceTargetId(doc.id);
                           versionInputRef.current?.click();
                         }}
-                        title="Upload new version (replaces old version in search)"
+                        title="Upload new version (permanently deletes older versions once ready)"
                         className="rounded-md p-1 text-zinc-500 opacity-0 transition group-hover:opacity-100 hover:bg-indigo-950/60 hover:text-indigo-300 disabled:opacity-40"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
@@ -280,9 +280,10 @@ export function DocumentSidebar({
 
                     <button
                       type="button"
-                      onClick={() => void onDeleteDocument(doc.id)}
+                      onClick={() => onRequestDelete(doc.id)}
                       title="Delete document"
-                      className="rounded-md p-1 text-zinc-500 opacity-0 transition group-hover:opacity-100 hover:bg-red-950/60 hover:text-red-400"
+                      aria-label={`Delete ${doc.file_name}`}
+                      className="rounded-md p-1 text-zinc-500 transition hover:bg-red-950/60 pointer-fine:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-red-400"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

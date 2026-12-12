@@ -1,25 +1,4 @@
--- Add document versioning columns to public.documents
-alter table public.documents
-  add column version_group_id uuid not null default gen_random_uuid(),
-  add column version_number integer not null default 1 check (version_number >= 1),
-  add column is_latest boolean not null default true,
-  add column superseded_at timestamptz,
-  add column superseded_by uuid references public.documents (id) on delete set null;
-
--- Guarantee at most one active (latest) version per version group
-create unique index documents_latest_per_group_idx
-  on public.documents (version_group_id)
-  where (is_latest = true);
-
--- Fast listing of latest documents per user
-create index documents_user_id_is_latest_created_at_idx
-  on public.documents (user_id, is_latest, created_at desc);
-
--- Fast version history lookup per group
-create index documents_user_id_version_group_idx
-  on public.documents (user_id, version_group_id, version_number desc);
-
--- Ensure hybrid search only retrieves chunks from active (latest) ready documents
+-- Hybrid semantic + keyword search RPC (SECURITY INVOKER so RLS is enforced)
 create or replace function public.match_document_chunks(
   query_text text,
   query_embedding extensions.vector(1536),
@@ -45,7 +24,7 @@ stable
 security invoker
 set search_path = ''
 as $$
-  with scoped_chunks as (
+  with scoped_chunks as not materialized (
     select
       dc.id,
       dc.document_id,
@@ -59,8 +38,7 @@ as $$
     from public.document_chunks dc
     inner join public.documents d
       on d.id = dc.document_id
-    where d.status = 'ready'
-      and d.is_latest = true
+    where dc.version_number = d.version_number
       and (
         filter_document_ids is null
         or pg_catalog.cardinality(filter_document_ids) = 0
@@ -108,3 +86,25 @@ as $$
   order by score desc, sc.similarity desc
   limit least(greatest(match_count, 1), 30);
 $$;
+
+revoke execute on function public.match_document_chunks(
+  text,
+  extensions.vector(1536),
+  int,
+  float,
+  uuid[],
+  float,
+  float,
+  int
+) from public, anon;
+
+grant execute on function public.match_document_chunks(
+  text,
+  extensions.vector(1536),
+  int,
+  float,
+  uuid[],
+  float,
+  float,
+  int
+) to authenticated;

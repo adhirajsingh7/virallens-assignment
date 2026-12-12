@@ -6,6 +6,12 @@ import type { AppSupabaseClient } from "../lib/supabase.js";
 import { chunkDocumentSegments, type DocumentChunkInput } from "./chunker.js";
 import { extractDocumentSegments } from "./extractText.js";
 
+function validDocumentPath(path: string, userId: string, id: string): boolean {
+  const name = path.split("/").at(-1);
+  return !!name && /^[a-zA-Z0-9._-]+$/.test(name) && name !== "." && name !== ".." &&
+    path === `${userId}/${id}/${name}`;
+}
+
 export async function indexNextDocument(
   supabase: AppSupabaseClient,
   getAiProvider: () => AiProvider,
@@ -13,51 +19,56 @@ export async function indexNextDocument(
   const token = randomUUID();
   const claim = await supabase.rpc("claim_document_indexing", { p_lease_token: token });
   if (claim.error) throw claim.error;
+  if (!claim.data[0]) return false;
   const job = claim.data[0];
-  if (!job) return false;
 
   const documentId = job.document_id;
   let embeddingRequests = 0;
   let embeddingRateLimits = 0;
   const startedAt = performance.now();
 
-  async function discardUpload(fileRemoved: boolean) {
-    const result = await supabase.rpc("discard_document_indexing", {
+  async function removeFile(path: string) {
+    try {
+      if (!validDocumentPath(path, job.user_id, documentId)) {
+        throw new Error("Invalid storage path");
+      }
+      const removal = await supabase.storage.from("documents").remove([path]);
+      if (removal.error) throw removal.error;
+    } catch (error) {
+      console.warn("Could not remove obsolete upload", { documentId, error });
+    }
+  }
+
+  async function updateJob(action: "discard" | "removed" | "retry" | "fail", message: string) {
+    const result = await supabase.rpc("update_indexing_job", {
       p_id: documentId,
       p_token: token,
-      p_file_removed: fileRemoved,
+      p_action: action,
+      p_message: message,
     });
     if (result.error) throw result.error;
+    if (result.data) await removeFile(job.file_path);
   }
 
   try {
-    const { data: document, error } = await supabase.from("documents")
-      .select("*").eq("id", documentId).maybeSingle();
-    if (error) throw error;
-    if (!document) return true;
-
-    const fileName = document.file_path.split("/").at(-1);
-    if (document.user_id !== job.user_id ||
-        !fileName || !/^[a-zA-Z0-9._-]+$/.test(fileName) ||
-        fileName === "." || fileName === ".." ||
-        document.file_path !== `${job.user_id}/${documentId}/${fileName}`) {
+    if (!validDocumentPath(job.file_path, job.user_id, documentId)) {
       throw new AppError(422, "INVALID_DOCUMENT_PATH", "The stored document path is invalid.");
     }
 
     if (job.discard_requested) {
-      const removal = await supabase.storage.from("documents").remove([document.file_path]);
+      const removal = await supabase.storage.from("documents").remove([job.file_path]);
       if (removal.error) throw removal.error;
-      await discardUpload(true);
+      await updateJob("removed", "Upload rejected because the daily embedding quota was reached.");
       return true;
     }
 
-    const download = await supabase.storage.from("documents").download(document.file_path);
+    const download = await supabase.storage.from("documents").download(job.file_path);
     if (download.error) throw download.error;
     const buffer = Buffer.from(await download.data.arrayBuffer());
     let chunks: DocumentChunkInput[];
     try {
       const { segments } = await extractDocumentSegments(
-        buffer, document.file_name, document.mime_type,
+        buffer, job.file_name, job.mime_type,
       );
       chunks = chunkDocumentSegments(segments);
     } catch {
@@ -87,12 +98,14 @@ export async function indexNextDocument(
         p_chunks: rows,
       });
       if (result.error) throw result.error;
-      return result.data;
+      if (result.data === null) return false;
+      if (result.data && result.data !== job.file_path) await removeFile(result.data);
+      return true;
     }
 
-    if (!await checkpoint(document.chunk_count, [])) return true;
+    if (!await checkpoint(job.chunk_count, [])) return true;
     const batchSize = ai.documentEmbeddingBatchSize ?? 30;
-    for (let start = document.chunk_count; start < chunks.length; start += batchSize) {
+    for (let start = job.chunk_count; start < chunks.length; start += batchSize) {
       const batch = chunks.slice(start, start + batchSize);
       const embeddings = await ai.embedTexts(
         batch.map(({ content }) => content),
@@ -120,14 +133,14 @@ export async function indexNextDocument(
     });
   } catch (error) {
     if (job.discard_requested) {
-      await discardUpload(false);
+      await updateJob("discard", "Daily embedding quota reached.");
       console.warn("Could not remove a rejected upload; cleanup will retry", { documentId });
       return true;
     }
     if (error instanceof AppError && error.code === "EMBEDDING_RATE_LIMITED") {
       const quota = error.details as { quotaIds: string[] } | undefined;
       if (quota?.quotaIds.some((id) => id.includes("PerDay"))) {
-        await discardUpload(false);
+        await updateJob("discard", "Daily embedding quota reached.");
         console.warn("Upload rejected because Gemini's daily embedding quota was reached", {
           documentId, quotaIds: quota.quotaIds,
         });
@@ -141,13 +154,7 @@ export async function indexNextDocument(
         : undefined;
     const retry = !status || status === 429 || status >= 500;
     const message = error instanceof AppError ? error.message : "The document could not be indexed.";
-    const deferred = await supabase.rpc("defer_document_indexing", {
-      p_id: documentId,
-      p_token: token,
-      p_retry: retry,
-      p_message: message,
-    });
-    if (deferred.error) throw deferred.error;
+    await updateJob(retry ? "retry" : "fail", message);
     console.warn("document_indexing_attempt_failed", {
       documentId, embeddingRequests, embeddingRateLimits, retry, status,
       ...(error instanceof AppError && error.code === "EMBEDDING_RATE_LIMITED"

@@ -49,7 +49,7 @@ export type Database = {
           fts: unknown
           id: string
           metadata: NonNullable<Json>
-          user_id: string
+          version_number: number
         }
         Insert: {
           chunk_index: number
@@ -60,24 +60,64 @@ export type Database = {
           fts?: never
           id?: string
           metadata?: NonNullable<Json>
-          user_id: string
+          version_number: number
         }
         Update: {
           chunk_index?: number
-          content: string
+          content?: string
           created_at?: string
           document_id?: string
           embedding?: string
           fts?: never
           id?: string
           metadata?: NonNullable<Json>
-          user_id?: string
+          version_number?: number
         }
         Relationships: [
           {
             foreignKeyName: "document_chunks_document_id_fkey"
             columns: ["document_id"]
             isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      document_indexing_jobs: {
+        Row: {
+          document_id: string
+          queue_message_id: number
+          file_path: string
+          file_name: string
+          title: string
+          mime_type: string
+          size_bytes: number
+          lease_token: string | null
+          lease_until: string | null
+          snapshot_hash: string | null
+          failures: number
+          discard_requested: boolean
+        }
+        Insert: {
+          document_id: string
+          queue_message_id: number
+          file_path: string
+          file_name: string
+          title: string
+          mime_type: string
+          size_bytes: number
+          lease_token?: string | null
+          lease_until?: string | null
+          snapshot_hash?: string | null
+          failures?: number
+          discard_requested?: boolean
+        }
+        Update: Partial<Database["public"]["Tables"]["document_indexing_jobs"]["Row"]>
+        Relationships: [
+          {
+            foreignKeyName: "document_indexing_jobs_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: true
             referencedRelation: "documents"
             referencedColumns: ["id"]
           },
@@ -92,16 +132,12 @@ export type Database = {
           file_path: string
           id: string
           indexing_total_chunks: number | null
-          is_latest: boolean
           mime_type: string
           size_bytes: number
           status: string
-          superseded_at: string | null
-          superseded_by: string | null
           title: string
           updated_at: string
           user_id: string
-          version_group_id: string
           version_number: number
         }
         Insert: {
@@ -112,16 +148,12 @@ export type Database = {
           file_path: string
           id?: string
           indexing_total_chunks?: number | null
-          is_latest?: boolean
           mime_type: string
           size_bytes: number
           status?: string
-          superseded_at?: string | null
-          superseded_by?: string | null
           title: string
           updated_at?: string
           user_id: string
-          version_group_id?: string
           version_number?: number
         }
         Update: {
@@ -132,16 +164,12 @@ export type Database = {
           file_path?: string
           id?: string
           indexing_total_chunks?: number | null
-          is_latest?: boolean
           mime_type?: string
           size_bytes?: number
           status?: string
-          superseded_at?: string | null
-          superseded_by?: string | null
           title?: string
           updated_at?: string
           user_id?: string
-          version_group_id?: string
           version_number?: number
         }
         Relationships: []
@@ -176,11 +204,11 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "messages_conversation_id_fkey"
-            columns: ["conversation_id"]
+            foreignKeyName: "messages_conversation_id_user_id_fkey"
+            columns: ["conversation_id", "user_id"]
             isOneToOne: false
             referencedRelation: "conversations"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "user_id"]
           },
         ]
       }
@@ -189,13 +217,30 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      discard_document_indexing: {
-        Args: { p_id: string; p_token: string; p_file_removed: boolean }
-        Returns: boolean
+      enqueue_document_indexing: {
+        Args: {
+          p_id: string
+          p_upload_id: string
+          p_replace: boolean
+          p_title: string
+          p_file_name: string
+          p_mime_type: string
+          p_size_bytes: number
+        }
+        Returns: Database["public"]["Tables"]["documents"]["Row"]
       }
       claim_document_indexing: {
         Args: { p_lease_token: string }
-        Returns: { document_id: string; user_id: string; snapshot_hash: string | null; discard_requested: boolean }[]
+        Returns: {
+          document_id: string
+          user_id: string
+          file_name: string
+          file_path: string
+          mime_type: string
+          chunk_count: number
+          snapshot_hash: string | null
+          discard_requested: boolean
+        }[]
       }
       checkpoint_document_indexing: {
         Args: {
@@ -206,11 +251,11 @@ export type Database = {
           p_start: number
           p_chunks: Json
         }
-        Returns: boolean
+        Returns: string | null
       }
-      defer_document_indexing: {
-        Args: { p_id: string; p_token: string; p_retry: boolean; p_message: string }
-        Returns: undefined
+      update_indexing_job: {
+        Args: { p_id: string; p_token: string; p_action: string; p_message: string }
+        Returns: boolean
       }
       match_document_chunks: {
         Args: {

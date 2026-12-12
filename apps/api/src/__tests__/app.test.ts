@@ -35,11 +35,7 @@ function createFakeSupabase(overrides: Record<string, unknown> = {}) {
         status: "ready",
         chunk_count: 1,
         error_message: null,
-        version_group_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         version_number: 1,
-        is_latest: true,
-        superseded_at: null,
-        superseded_by: null,
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",
       },
@@ -109,7 +105,10 @@ function createFakeSupabase(overrides: Record<string, unknown> = {}) {
         },
       };
     },
-    rpc: async () => ({
+    rpc: async (name: string, args: { p_id: string }) => name === "enqueue_document_indexing" ? {
+      data: { id: args.p_id, status: "pending", indexing_total_chunks: 0 },
+      error: null,
+    } : ({
       data: [
         {
           id: "33333333-3333-4333-8333-333333333333",
@@ -290,47 +289,26 @@ describe("Express API", () => {
     expect(res.text).toContain('"type":"done"');
   });
 
-  it("returns version history for a document", async () => {
+  it("queues a renamed replacement under the same document ID", async () => {
+    const db = createFakeSupabase();
+    const rpc = vi.spyOn(db, "rpc");
     const authMiddleware: RequestHandler = (req, _res, next) => {
       req.auth = {
         user: { id: "user-123" } as never,
         accessToken: "token-123",
-        supabase: createFakeSupabase({
-          documents: {
-            select() {
-              return {
-                eq() {
-                  return {
-                    maybeSingle: async () => ({
-                      data: {
-                        version_group_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-                      },
-                      error: null,
-                    }),
-                    order: async () => ({
-                      data: [
-                        { id: "v2", version_number: 2, is_latest: true },
-                        { id: "v1", version_number: 1, is_latest: false },
-                      ],
-                      error: null,
-                    }),
-                  };
-                },
-              };
-            },
-          },
-        }) as never,
+        supabase: db as never,
       };
       next();
     };
-
-    const app = createApp({ env: testEnv, authMiddleware });
-    const res = await request(app).get(
-      "/api/documents/11111111-1111-4111-8111-111111111111/versions",
-    );
-
-    expect(res.status).toBe(200);
-    expect(res.body.versions).toHaveLength(2);
-    expect(res.body.versions[0].version_number).toBe(2);
+    const app = createApp({ env: { ...testEnv, SUPABASE_SECRET_KEY: "test-secret" }, authMiddleware });
+    const id = "11111111-1111-4111-8111-111111111111";
+    const res = await request(app).post("/api/documents/upload")
+      .field("replaceDocumentId", id)
+      .attach("file", Buffer.from("new text"), "renamed.txt");
+    expect(res.status).toBe(202);
+    expect(res.body.document.id).toBe(id);
+    expect(rpc).toHaveBeenCalledWith("enqueue_document_indexing", expect.objectContaining({
+      p_id: id, p_replace: true, p_file_name: "renamed.txt",
+    }));
   });
 });
